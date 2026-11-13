@@ -1,0 +1,31 @@
+{
+  "name": "s2db-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:mock": "vite --mode mock",
+    "build": "vite build",
+    "preview": "vite preview",
+    "preview:mock": "vite preview --mode mock",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@deck.gl/core": "~9.4",
+    "@deck.gl/geo-layers": "~9.4",
+    "@deck.gl/layers": "~9.4",
+    "@deck.gl/mapbox": "~9.4",
+    "apache-arrow": "^21.2.0",
+    "maplibre-gl": "^6.18.0"
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^22.20.5",
+    "s2-geometry": "^1.2.10",
+    "typescript": "~5.9",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  }
+}
