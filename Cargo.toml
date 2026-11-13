@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/engine", "crates/server"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[profile.release]
+debug = false
+
+# RocksDB's C++ build dominates compile time and disk use. Optimise it even in
+# dev/test builds (so tests that write many keys stay fast) and skip debug info
+# for dependencies, which otherwise adds gigabytes of object files.
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.librocksdb-sys]
+opt-level = 2

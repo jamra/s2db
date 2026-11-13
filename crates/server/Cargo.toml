@@ -1,0 +1,32 @@
+[package]
+name = "s2db-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "s2db-server"
+path = "src/main.rs"
+
+[dependencies]
+s2db-engine = { path = "../engine" }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
+tower-http = { version = "0.6", features = ["fs", "compression-gzip", "catch-panic"] }
+arrow-array = "57"
+arrow-schema = "57"
+arrow-ipc = { version = "57", default-features = false }
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = "0.9"
+geo = "0.33"
+geojson = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
