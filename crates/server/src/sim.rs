@@ -12,6 +12,8 @@ const EARTH_RADIUS_M: f64 = 6_371_008.8;
 const MAX_SPEED: f32 = 20.0;
 /// Objects per WriteBatch.
 const WRITE_CHUNK: usize = 1000;
+/// Longest the loop sleeps before re-checking for a stop request.
+const STOP_POLL: Duration = Duration::from_millis(50);
 
 /// Live simulation numbers for `/api/info`.
 #[derive(Debug, Default)]
@@ -20,9 +22,19 @@ pub struct SimStatus {
     pub objects: AtomicU64,
     pub tick_ms: AtomicU64,
     updates_per_sec_bits: AtomicU64,
+    stop: AtomicBool,
 }
 
 impl SimStatus {
+    /// Asks the simulation loop to exit; it checks between sleeps and ticks.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn stopping(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
     pub fn updates_per_sec(&self) -> f64 {
         f64::from_bits(self.updates_per_sec_bits.load(Ordering::Relaxed))
     }
@@ -102,7 +114,7 @@ pub fn write_all(engine: &Engine, vehicles: &[Point]) -> s2db_engine::Result<()>
     Ok(())
 }
 
-/// Runs the simulation loop forever on a blocking thread.
+/// Runs the simulation loop on a blocking thread until [`SimStatus::stop`].
 pub async fn run(
     engine: Arc<Engine>,
     mut vehicles: Vec<Point>,
@@ -116,9 +128,17 @@ pub async fn run(
         let mut rng = rand::rngs::StdRng::from_os_rng();
         let mut last = Instant::now();
         loop {
+            // Sleep in short slices so a stop request is noticed quickly
+            // (otherwise the runtime would wait on this thread at shutdown).
             let next = last + tick;
-            if let Some(wait) = next.checked_duration_since(Instant::now()) {
-                std::thread::sleep(wait);
+            while let Some(wait) = next.checked_duration_since(Instant::now()) {
+                if writer_status.stopping() {
+                    return;
+                }
+                std::thread::sleep(wait.min(STOP_POLL));
+            }
+            if writer_status.stopping() {
+                return;
             }
             let now = Instant::now();
             let dt = now.duration_since(last).as_secs_f64();
@@ -162,5 +182,40 @@ mod tests {
         assert!(v
             .iter()
             .all(|p| (0.0..=MAX_SPEED).contains(&p.speed) && (0.0..360.0).contains(&p.heading)));
+    }
+
+    #[tokio::test]
+    async fn run_exits_on_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Arc::new(
+            Engine::open(
+                dir.path().join("db"),
+                s2db_engine::EngineOptions {
+                    fresh: true,
+                    disable_wal: true,
+                },
+            )
+            .unwrap(),
+        );
+        let bounds = Rect {
+            west: -74.0,
+            south: 40.7,
+            east: -73.99,
+            north: 40.71,
+        };
+        let mut rng = rand::rngs::StdRng::seed_from_u64(2);
+        let vehicles = seed(&ZoneSet::default(), bounds, 100, &mut rng);
+        let status = Arc::new(SimStatus::default());
+        // A long tick: stop must not wait for it to elapse.
+        status.tick_ms.store(60_000, Ordering::Relaxed);
+        let task = tokio::spawn(run(engine, vehicles, bounds, status.clone()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(status.running.load(Ordering::Relaxed));
+        status.stop();
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("sim stops")
+            .unwrap();
+        assert!(!status.running.load(Ordering::Relaxed));
     }
 }

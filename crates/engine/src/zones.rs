@@ -236,6 +236,40 @@ impl ZoneSet {
     }
 }
 
+/// Key of the fingerprint entry in the `zones` CF; its length (4) can't clash
+/// with the 12-byte covering keys.
+const ZONES_META_KEY: &[u8] = b"meta";
+
+/// A stable hash (FNV-1a) of zone geometries and covering options, so saved
+/// coverings are only reused for exactly the data they were computed from.
+pub fn zones_fingerprint(
+    raw: &[(String, String, MultiPolygon<f64>)],
+    opts: ZoneCoverOptions,
+) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bytes: &[u8]| {
+        for b in bytes {
+            h = (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    eat(&[opts.max_level]);
+    eat(&(opts.max_cells as u64).to_le_bytes());
+    eat(&(raw.len() as u64).to_le_bytes());
+    for (_, _, mp) in raw {
+        eat(&(mp.0.len() as u64).to_le_bytes());
+        for poly in &mp.0 {
+            for ring in std::iter::once(poly.exterior()).chain(poly.interiors()) {
+                eat(&(ring.0.len() as u64).to_le_bytes());
+                for c in &ring.0 {
+                    eat(&c.x.to_le_bytes());
+                    eat(&c.y.to_le_bytes());
+                }
+            }
+        }
+    }
+    h
+}
+
 /// Covers every zone, spread over a few threads (coverings are independent).
 fn cover_all(geoms: &[&MultiPolygon<f64>], opts: ZoneCoverOptions) -> Vec<Vec<ZoneCell>> {
     let threads = std::thread::available_parallelism()
@@ -317,10 +351,14 @@ impl Engine {
         self.zones.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Persists coverings in the `zones` CF: zone id (u32 BE) ‖ cell (u64 BE) → interior (u8).
-    pub fn save_zone_coverings(&self, zones: &ZoneSet) -> Result<()> {
+    /// Persists coverings in the `zones` CF, replacing any previous ones:
+    /// zone id (u32 BE) ‖ cell (u64 BE) → interior (u8), plus a meta key holding
+    /// the [`zones_fingerprint`] of the data they were computed from.
+    pub fn save_zone_coverings(&self, zones: &ZoneSet, fingerprint: u64) -> Result<()> {
         let cf = self.cf(CF_ZONES);
         let mut batch = WriteBatch::default();
+        batch.delete_range_cf(&cf, &[][..], &[0xffu8; 13][..]);
+        batch.put_cf(&cf, ZONES_META_KEY, fingerprint.to_be_bytes());
         for z in &zones.zones {
             for c in &z.covering {
                 let mut k = [0u8; 12];
@@ -333,12 +371,24 @@ impl Engine {
         Ok(())
     }
 
-    /// Loads coverings saved by [`Engine::save_zone_coverings`], if there are
-    /// exactly `n` zones' worth.
-    pub fn load_zone_coverings(&self, n: usize) -> Result<Option<Vec<Vec<ZoneCell>>>> {
+    /// Loads coverings saved by [`Engine::save_zone_coverings`], but only if
+    /// they were computed from data with this `fingerprint` (`n` zones).
+    pub fn load_zone_coverings(
+        &self,
+        n: usize,
+        fingerprint: u64,
+    ) -> Result<Option<Vec<Vec<ZoneCell>>>> {
+        let cf = self.cf(CF_ZONES);
+        match self.db.get_cf(&cf, ZONES_META_KEY)? {
+            Some(v) if v.as_slice() == fingerprint.to_be_bytes() => {}
+            _ => return Ok(None),
+        }
         let mut out: Vec<Vec<ZoneCell>> = vec![Vec::new(); n];
-        for kv in self.db.iterator_cf(&self.cf(CF_ZONES), IteratorMode::Start) {
+        for kv in self.db.iterator_cf(&cf, IteratorMode::Start) {
             let (k, v) = kv?;
+            if k.len() != 12 {
+                continue; // The meta key.
+            }
             let zone = u32::from_be_bytes(k[..4].try_into().expect("zone key")) as usize;
             let cell = CellID(u64::from_be_bytes(k[4..12].try_into().expect("zone key")));
             let Some(cov) = out.get_mut(zone) else {
@@ -481,8 +531,10 @@ mod tests {
             })
             .collect();
         e.upsert_many(&pts).unwrap();
-        e.save_zone_coverings(&zones).unwrap();
-        let reloaded = e.load_zone_coverings(zones.len()).unwrap().unwrap();
+        e.save_zone_coverings(&zones, 7).unwrap();
+        // Coverings computed from different data are never reused.
+        assert!(e.load_zone_coverings(zones.len(), 8).unwrap().is_none());
+        let reloaded = e.load_zone_coverings(zones.len(), 7).unwrap().unwrap();
         assert_eq!(
             reloaded,
             zones
@@ -528,6 +580,22 @@ mod tests {
 
         let some = e.zone_counts(Some(&rect), Some(32)).unwrap();
         assert_eq!(some.counts, want_rect);
+    }
+
+    #[test]
+    fn fingerprint_tracks_geometry_and_options() {
+        let opts = ZoneCoverOptions::default();
+        let a = synthetic_zones();
+        let mut b = synthetic_zones();
+        assert_eq!(zones_fingerprint(&a, opts), zones_fingerprint(&b, opts));
+        // Same zone count, one vertex moved.
+        b[2].2 .0[0].exterior_mut(|r| r.0[0].x += 1e-9);
+        assert_ne!(zones_fingerprint(&a, opts), zones_fingerprint(&b, opts));
+        let other = ZoneCoverOptions {
+            max_cells: 64,
+            ..opts
+        };
+        assert_ne!(zones_fingerprint(&a, opts), zones_fingerprint(&a, other));
     }
 
     #[test]

@@ -21,7 +21,7 @@ use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
-use s2db_engine::zones::ZoneCoverOptions;
+use s2db_engine::zones::{zones_fingerprint, ZoneCoverOptions};
 use s2db_engine::{
     Engine, EngineOptions, Point, Rect, Stats, ZoneSet, COUNT_LEVEL_MAX, COUNT_LEVEL_MIN, KEY_LEVEL,
 };
@@ -105,11 +105,13 @@ fn load_zones(engine: &Engine, path: &Path) -> anyhow::Result<ZoneSet> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("reading zones {}: {e}", path.display()))?;
     let raw = ZoneSet::parse_geojson(&text)?;
-    let saved = engine.load_zone_coverings(raw.len())?;
+    let opts = ZoneCoverOptions::default();
+    let fingerprint = zones_fingerprint(&raw, opts);
+    let saved = engine.load_zone_coverings(raw.len(), fingerprint)?;
     let reused = saved.is_some();
-    let zones = ZoneSet::build(raw, ZoneCoverOptions::default(), saved);
+    let zones = ZoneSet::build(raw, opts, saved);
     if !reused {
-        engine.save_zone_coverings(&zones)?;
+        engine.save_zone_coverings(&zones, fingerprint)?;
     }
     tracing::info!(
         "loaded {} zones ({} covering cells, {}) in {:?}",

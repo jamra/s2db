@@ -52,14 +52,15 @@ async fn main() -> anyhow::Result<()> {
     };
     let (state, vehicles) = tokio::task::spawn_blocking(move || bootstrap(&cfg)).await??;
 
-    if !args.no_sim {
+    let sim_status = state.sim.clone();
+    let sim_task = (!args.no_sim).then(|| {
         tokio::spawn(sim::run(
             state.engine.clone(),
             vehicles,
             state.bounds,
             state.sim.clone(),
-        ));
-    }
+        ))
+    });
 
     let app = router(state, &args.static_dir);
     let listener = tokio::net::TcpListener::bind(args.addr).await?;
@@ -69,5 +70,12 @@ async fn main() -> anyhow::Result<()> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
+
+    // Stop the simulation so its blocking thread doesn't hold the runtime open.
+    sim_status.stop();
+    if let Some(task) = sim_task {
+        let _ = task.await;
+    }
+    tracing::info!("shut down");
     Ok(())
 }
