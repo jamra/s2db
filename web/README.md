@@ -1,0 +1,54 @@
+# s2db web
+
+Vite + TypeScript (strict) map UI for s2db: MapLibre GL 6 basemap, deck.gl 9.4 data layers
+(interleaved `MapboxOverlay`), Arrow IPC responses decoded with apache-arrow 21. The API is
+`../CONTRACT.md`; all tile logic lives here.
+
+```sh
+npm ci
+npm run dev:mock     # http://localhost:5173 with an in-process mock of every /api endpoint
+npm run dev          # same, but /api is proxied to s2db-server on http://localhost:8080
+npm run build        # → dist/, served by s2db-server at /
+npm run preview:mock # serve dist/ against the mock (checks the production bundle)
+npm run typecheck && npm test
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/api/` | Typed client for every endpoint. Arrow streams are decoded into typed arrays and checked against the contract schema (`SchemaError` names every bad column); `X-Query-Stats` and `Server-Timing` are parsed. `ApiError.unreachable` covers network failures and the dev proxy's bare 5xx. |
+| `src/tiles/` | Pure, unit-tested tile logic: z/x/y → rect, zoom → S2 level, points-vs-density, batching loader, LRU cache, live refresh clock, TileLayer refinement strategy. |
+| `src/layers/` | deck.gl layers: density (S2Layer), points (binary ScatterplotLayer + heading ticks), zones choropleth, plan, kNN; tooltips; palettes. |
+| `src/ui/` | Side panel: layer toggles, `max_cells` slider, live toggle, kNN `k`, plan stats, server info, error banner, legends. |
+| `src/s2/` | Small S2 port: lat/lng → cell id → token and token → centre, tested against the `s2-geometry` reference. |
+| `src/map/` | MapLibre 6 ↔ deck.gl 9.4 compatibility shim (see below). |
+| `mock/` | Dev-only mock backend (Vite plugin, `--mode mock`): real NTA zones, simulated vehicles, Arrow IPC built with `tableToIPC(…, 'stream')`, stats headers. |
+| `test/` | Contract tests: the real client against the mock over HTTP. |
+
+## Tile logic
+
+- **Rect**: standard Web Mercator inverse of the XYZ tile (`tileToRect`).
+- **Level**: `round(z) + 3`, plus 1 above 50° latitude, clamped to `count_levels` from
+  `/api/info` (z is the 256 px tile zoom TileLayer requests).
+- **Points vs density**: every tile first gets `/api/aggregate`; if the tile's summed count is
+  ≤ 4000 and z ≥ 12 it fetches `/api/points` instead.
+- **Batching**: tiles requested within ~8 ms (a viewport's worth) are grouped by aligned 4×4
+  tile blocks into one aggregate request over the union rect (and one points request for the
+  sparse tiles), then split per tile: S2 cells by their centre, so a cell straddling two tiles
+  is drawn once; points by position.
+- **Cache**: LRU keyed by `z/x/y@v<version>:mc<max_cells>`.
+- **Live**: a refresh clock bumps the data version every 2 s while live mode is on; TileLayer
+  reloads every tile and keeps drawing the old content until the new one arrives. Plan, zone
+  counts and kNN refresh on the same clock.
+
+## Known workarounds
+
+- deck.gl 9.4's interleaved overlay reads `map.transform`, which MapLibre 6 no longer exposes;
+  `src/map/maplibre-compat.ts` rebuilds the two fields it needs from public API.
+- MapLibre 6 finds its worker relative to its module URL, which breaks under Vite's
+  pre-bundling, so `main.ts` passes the worker URL explicitly (`setWorkerUrl`).
+- deck.gl 9.4's `Tileset2D.reloadAll()` leaves dropped placeholder tiles in its render list,
+  so the TileLayer uses a strategy that only draws selected tiles (`src/tiles/refinement.ts`).
+- The basemap style URL is the single constant `STYLE_URL` in `src/config.ts`; if it cannot be
+  fetched the map falls back to a plain background.

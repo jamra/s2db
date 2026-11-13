@@ -1,0 +1,158 @@
+:root {
+  --surface: #fcfcfb;
+  --plane: #f9f9f7;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --hairline: #e1e0d9;
+  --critical: #d03b3b;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+}
+
+#app {
+  position: relative;
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+}
+
+.panel {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 248px;
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.08);
+  z-index: 2;
+}
+
+.panel h1 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+
+.group {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  margin: 8px 0 0;
+  padding: 6px 0 0;
+}
+
+.group legend {
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  cursor: pointer;
+}
+
+.row input[type='range'] {
+  flex: 1;
+}
+
+.row output {
+  min-width: 2ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.row input[type='number'] {
+  width: 64px;
+  margin-left: auto;
+}
+
+.hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  margin-top: 4px;
+}
+
+.kv .k {
+  color: var(--ink-2);
+}
+
+.kv .v {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.group button {
+  margin-top: 6px;
+  font: inherit;
+}
+
+.legend {
+  margin: 6px 0 2px;
+}
+
+.legend-title {
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.legend-bar {
+  height: 8px;
+  border-radius: 2px;
+  margin: 3px 0 2px;
+}
+
+.legend-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.banner {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border-left: 3px solid var(--critical);
+  background: #fbeaea;
+  color: var(--ink);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.banner::before {
+  content: '⚠ ';
+}
+
+.deck-tooltip .tt-k {
+  color: #c3c2b7;
+}
