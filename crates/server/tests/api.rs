@@ -364,6 +364,28 @@ async fn errors_are_json() {
     let r = call(&app, "GET", "/api/nope", None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     assert!(r.json()["error"].is_string());
+    let r = call(&app, "GET", "/api/points", None).await;
+    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert!(r.json()["error"].is_string());
+}
+
+#[tokio::test]
+async fn responses_are_gzipped_on_request() {
+    let app = app();
+    let req = Request::get("/api/zones")
+        .header("accept-encoding", "gzip")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.router.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.headers().get("content-encoding").unwrap(), "gzip");
+    let zipped = resp.into_body().collect().await.unwrap().to_bytes();
+    let plain = call(&app, "GET", "/api/zones", None).await.body;
+    assert!(
+        zipped.len() * 2 < plain.len(),
+        "{} vs {}",
+        zipped.len(),
+        plain.len()
+    );
 }
 
 #[tokio::test]

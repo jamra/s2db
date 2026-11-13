@@ -17,6 +17,8 @@ use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::json;
+use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
 use s2db_engine::zones::ZoneCoverOptions;
@@ -155,10 +157,17 @@ pub fn router(state: AppState, static_dir: &Path) -> Router {
         .route("/zone-counts", post(zone_counts))
         .route("/knn", post(knn))
         .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "no such endpoint") })
+        .method_not_allowed_fallback(|| async {
+            ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")
+        })
+        // Every API error, even a panic, must carry a JSON {"error"} body.
+        .layer(CatchPanicLayer::custom(|_| {
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response()
+        }))
         .with_state(state);
 
     let router = Router::new().nest("/api", api);
-    if static_dir.join("index.html").is_file() {
+    let router = if static_dir.join("index.html").is_file() {
         let index = ServeFile::new(static_dir.join("index.html"));
         router.fallback_service(ServeDir::new(static_dir).fallback(index))
     } else {
@@ -167,7 +176,9 @@ pub fn router(state: AppState, static_dir: &Path) -> Router {
             static_dir.display()
         );
         router.fallback(|| async { Html(PLACEHOLDER) })
-    }
+    };
+    // gzip when the client accepts it (/api/zones alone is ~4.5 MB of JSON).
+    router.layer(CompressionLayer::new())
 }
 
 const PLACEHOLDER: &str = "<!doctype html><title>s2db</title>\

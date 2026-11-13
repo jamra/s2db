@@ -128,6 +128,7 @@ pub async fn run(
                 tracing::error!("simulation write failed: {e}");
                 return;
             }
+            tracing::debug!("tick: {} updates in {:?}", vehicles.len(), now.elapsed());
             // Updates per second of wall time, including any time spent writing.
             writer_status
                 .set_updates_per_sec(vehicles.len() as f64 / now.elapsed().max(tick).as_secs_f64());

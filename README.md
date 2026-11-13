@@ -17,3 +17,12 @@ A prototype spatial engine built on S2 cells and RocksDB, with a TypeScript map 
 cargo run --release -p s2db-server -- --objects 100000
 # open http://localhost:8080
 ```
+
+### Backend notes
+
+- Building needs clang/libclang for `librocksdb-sys` (`apt-get install -y clang libclang-dev`).
+  On a small VM, `CARGO_BUILD_JOBS=2` keeps memory in check; the first release build takes ~9 minutes.
+- `s2db-server --help` lists the flags: `--addr` (env `S2DB_ADDR`), `--db` (wiped on start unless
+  `--keep`), `--objects`, `--tick-ms`, `--no-sim`, `--zones`, `--static-dir`.
+- `cargo test --workspace` runs the engine's brute-force oracle tests and an in-process API test that
+  decodes every Arrow response and checks it against `CONTRACT.md`.
