@@ -20,6 +20,8 @@
 pub mod ais;
 pub mod citibike;
 pub mod example;
+pub mod mta_bus;
+pub mod opensky;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -42,7 +44,9 @@ pub fn registry() -> Vec<Box<dyn Feeder>> {
     vec![
         Box::new(example::Example::default()),
         Box::new(citibike::Citibike::default()),
+        Box::new(mta_bus::MtaBus::default()),
         Box::new(ais::Ais::default()),
+        Box::new(opensky::OpenSky::default()),
     ]
 }
 
