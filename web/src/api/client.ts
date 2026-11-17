@@ -1,6 +1,8 @@
 import { AGGREGATE_SCHEMA, KNN_SCHEMA, POINTS_SCHEMA, ZONE_COUNTS_SCHEMA, decodeArrow, type Schema, type Decoded } from './arrow';
 import type {
   AggregateBatch,
+  DatasetInfo,
+  Filter,
   Info,
   KnnBatch,
   Plan,
@@ -130,15 +132,20 @@ export class S2dbClient {
     return this.json('GET', '/api/info', undefined, signal);
   }
 
-  points(req: { rect: Rect; limit?: number } & Planner, signal?: AbortSignal): Promise<WithStats<PointsBatch>> {
+  datasets(signal?: AbortSignal): Promise<DatasetInfo[]> {
+    return this.json<{ datasets: DatasetInfo[] }>('GET', '/api/datasets', undefined, signal).then((r) => r.datasets);
+  }
+
+  points(req: { rect: Rect; limit?: number } & Planner & Filter, signal?: AbortSignal): Promise<WithStats<PointsBatch>> {
     return this.arrow('/api/points', req, POINTS_SCHEMA, signal);
   }
 
-  aggregate(req: { rect: Rect; level: number } & Planner, signal?: AbortSignal): Promise<WithStats<AggregateBatch>> {
+  /** Counts are kept per dataset, so only the `datasets` filter applies here. */
+  aggregate(req: { rect: Rect; level: number; datasets?: string[] } & Planner, signal?: AbortSignal): Promise<WithStats<AggregateBatch>> {
     return this.arrow('/api/aggregate', req, AGGREGATE_SCHEMA, signal);
   }
 
-  plan(req: { rect: Rect } & Planner, signal?: AbortSignal): Promise<Plan> {
+  plan(req: { rect: Rect } & Planner & Filter, signal?: AbortSignal): Promise<Plan> {
     return this.json('POST', '/api/plan', req, signal);
   }
 
@@ -146,11 +153,11 @@ export class S2dbClient {
     return this.json('GET', '/api/zones', undefined, signal);
   }
 
-  zoneCounts(req: { rect?: Rect } & Planner, signal?: AbortSignal): Promise<WithStats<ZoneCountsBatch>> {
+  zoneCounts(req: { rect?: Rect } & Planner & Filter, signal?: AbortSignal): Promise<WithStats<ZoneCountsBatch>> {
     return this.arrow('/api/zone-counts', req, ZONE_COUNTS_SCHEMA, signal);
   }
 
-  knn(req: { lng: number; lat: number; k: number; max_distance_m?: number }, signal?: AbortSignal): Promise<WithStats<KnnBatch>> {
+  knn(req: { lng: number; lat: number; k: number; max_distance_m?: number } & Filter, signal?: AbortSignal): Promise<WithStats<KnnBatch>> {
     return this.arrow('/api/knn', req, KNN_SCHEMA, signal);
   }
 }

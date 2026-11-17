@@ -16,6 +16,9 @@ export const CATEGORICAL = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4
   hex(h),
 );
 
+/** Datasets beyond the eight categorical slots (CATEGORICAL never cycles). */
+export const OTHER_COLOR = hex('#898781');
+
 export const POINT_COLOR = hex('#4a3aa7');
 export const KNN_COLOR = hex('#e34948');
 

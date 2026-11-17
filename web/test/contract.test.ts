@@ -47,10 +47,66 @@ describe('contract: mock + client', () => {
     expect(info.key_level).toBe(16);
     expect(info.count_levels).toEqual([2, 16]);
     expect(info.points).toBe(8000);
+    expect(info.datasets).toBe(7);
     expect(info.zones).toBeGreaterThan(200);
     expect(info.bounds.west).toBeLessThan(-74);
     expect(info.bounds.north).toBeGreaterThan(40.9);
-    expect(info.sim).toMatchObject({ objects: 8000, tick_ms: 1000 });
+    expect(info.sim).toMatchObject({ running: false, objects: 0 });
+  });
+
+  it('GET /api/datasets lists every dataset, ordered by id', async () => {
+    const list = await client.datasets();
+    expect(list.map((d) => d.name)).toEqual(['citibike', 'mta_bus', 'ais', 'aircraft', 'nyc311', 'collisions', 'taxi']);
+    expect(list.map((d) => d.id)).toEqual([...list.map((d) => d.id)].sort((a, b) => a - b));
+    expect(list.reduce((a, d) => a + d.count, 0)).toBe(8000);
+    const bike = list[0]!;
+    expect(bike).toMatchObject({ live: true, attrs: ['bikes available', 'docks available'] });
+    expect(bike.ttl_s).toBeGreaterThan(0);
+    expect(bike.last_update).toBeGreaterThan(Date.now() / 1000 - 3600);
+    const s311 = list.find((d) => d.name === 'nyc311')!;
+    expect(s311).toMatchObject({ live: false, ttl_s: null });
+    for (const d of list) expect(Object.keys(d).sort()).toEqual(['attrs', 'count', 'id', 'label', 'last_update', 'live', 'name', 'ttl_s']);
+  });
+
+  it('filters points by dataset, kind and min_attr1, and returns the attribute columns', async () => {
+    const ids = new Map((await client.datasets()).map((d) => [d.name, d.id]));
+    const all = await client.points({ rect: MIDTOWN });
+    expect(new Set(all.data.dataset).size).toBeGreaterThan(3);
+    const bikes = await client.points({ rect: MIDTOWN, datasets: ['citibike'] });
+    expect(bikes.data.length).toBeGreaterThan(0);
+    expect(Array.from(new Set(bikes.data.dataset))).toEqual([ids.get('citibike')]);
+    expect(bikes.data.kind.every((k) => k === 'station' || k === 'station_closed')).toBe(true);
+    expect(bikes.data.updated_at).toBeInstanceOf(Uint32Array);
+    expect(bikes.data.attr1).toBeInstanceOf(Float32Array);
+    const withBikes = await client.points({ rect: MIDTOWN, datasets: ['citibike'], min_attr1: 1 });
+    expect(withBikes.data.length).toBeLessThan(bikes.data.length);
+    expect(Array.from(withBikes.data.attr1).every((a) => a >= 1)).toBe(true);
+    const fatal = await client.points({ rect: { west: -74.3, south: 40.4, east: -73.6, north: 41 }, datasets: ['collisions'], kinds: ['fatal', 'injury'] });
+    expect(fatal.data.kind.every((k) => k === 'fatal' || k === 'injury')).toBe(true);
+    const none = await client.points({ rect: MIDTOWN, datasets: [] });
+    expect(none.data.length).toBe(0);
+    expect(none.stats!.rows_scanned).toBeGreaterThan(0); // filtered rows still count as scanned
+  });
+
+  it('filters aggregate by dataset and rejects attribute filters there', async () => {
+    const total = async (datasets?: string[]) => Array.from((await client.aggregate({ rect: MIDTOWN, level: 12, datasets })).data.count).reduce((a, b) => a + b, 0);
+    const all = await total();
+    const bikes = await total(['citibike']);
+    const s311 = await total(['nyc311']);
+    expect(bikes).toBeGreaterThan(0);
+    expect(bikes + s311).toBeLessThan(all);
+    expect(await total([])).toBe(0);
+    const err = (await client.aggregate({ rect: MIDTOWN, level: 12, kinds: ['x'] } as never).catch((e: unknown) => e)) as ApiError;
+    expect(err.status).toBe(400);
+  });
+
+  it('filters zone counts and kNN', async () => {
+    const sum = async (f: object) => Array.from((await client.zoneCounts(f)).data.count).reduce((a, b) => a + b, 0);
+    expect(await sum({ datasets: ['taxi'] })).toBeLessThan(await sum({}));
+    const near = await client.knn({ lng: -73.9855, lat: 40.758, k: 5, datasets: ['citibike'], min_attr1: 1 });
+    expect(near.data.length).toBe(5);
+    expect(near.data.route.every((r) => r.length > 0)).toBe(true);
+    expect(Array.from(near.data.attr1).every((a) => a >= 1)).toBe(true);
   });
 
   it('POST /api/points returns rows inside the rect with stats', async () => {
@@ -84,7 +140,15 @@ describe('contract: mock + client', () => {
       ['lat', 'Float64', false],
       ['heading', 'Float32', false],
       ['speed', 'Float32', false],
+      ['dataset', 'Uint16', false],
+      ['kind', 'Utf8', false],
+      ['route', 'Utf8', false],
+      ['updated_at', 'Uint32', false],
+      ['attr1', 'Float32', false],
+      ['attr2', 'Float32', false],
     ]);
+    const k = await rawArrow('/api/knn', { lng: -73.98, lat: 40.75, k: 3 });
+    expect(k.schema.fields.map((f) => f.name)).toEqual(['id', 'lng', 'lat', 'distance_m', 'dataset', 'kind', 'route', 'updated_at', 'attr1', 'attr2']);
     const z = await rawArrow('/api/aggregate', { rect: MIDTOWN, level: 12 });
     expect(z.schema.fields.map((f) => String(f.type))).toEqual(['Utf8', 'Uint8', 'Uint32']);
   });
@@ -126,7 +190,7 @@ describe('contract: mock + client', () => {
   it('POST /api/zone-counts includes join stats', async () => {
     const all = await client.zoneCounts({});
     const total = Array.from(all.data.count).reduce((a, b) => a + b, 0);
-    expect(total).toBeGreaterThan(7000); // vehicles start inside zones
+    expect(total).toBeGreaterThan(7000); // everything but vessels and most aircraft is on land
     expect(all.stats!.candidates).toBeGreaterThan(0);
     expect(all.stats!.exact_tests).toBeGreaterThan(0);
     const some = await client.zoneCounts({ rect: MIDTOWN });

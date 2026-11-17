@@ -1,8 +1,9 @@
 import type { Stats } from '../api/types';
 import { BLUE_RAMP, ORANGE_RAMP, rampGradient } from '../layers/palette';
 import type { AppState, LayerToggles } from '../state';
+import { DatasetList, type DatasetEvents } from './datasets';
 
-export type PanelEvents = {
+export type PanelEvents = DatasetEvents & {
   onToggle: (layer: keyof LayerToggles, on: boolean) => void;
   onMaxCells: (n: number) => void;
   onLive: (on: boolean) => void;
@@ -28,9 +29,11 @@ export class Panel {
   private densityLegend: HTMLElement;
   private zonesLegend: HTMLElement;
   private maxCellsOut: HTMLOutputElement;
+  private datasetList: DatasetList;
 
   constructor(parent: HTMLElement, state: AppState, ev: PanelEvents) {
     this.banner = el('div', { class: 'banner', role: 'alert', hidden: '' });
+    this.datasetList = new DatasetList(ev);
 
     const toggles = el('fieldset', { class: 'group' }, el('legend', {}, 'Layers'));
     const labels: Record<keyof LayerToggles, string> = { density: 'Density', points: 'Points', zones: 'Zones', plan: 'Plan' };
@@ -68,7 +71,7 @@ export class Panel {
       { class: 'group' },
       el('legend', {}, 'Query'),
       el('label', { class: 'row', for: 'max-cells' }, 'max_cells', slider, this.maxCellsOut),
-      el('label', { class: 'row' }, live, 'Live refresh (2 s)'),
+      el('label', { class: 'row' }, live, 'Live refresh (2 s, live datasets)'),
       el('label', { class: 'row', for: 'knn-k' }, 'kNN k', k),
       el('p', { class: 'hint' }, 'Alt/Option-click the map to find the k nearest objects.'),
     );
@@ -86,6 +89,7 @@ export class Panel {
       { class: 'panel' },
       el('h1', {}, 's2db'),
       this.banner,
+      this.datasetList.root,
       toggles,
       query,
       knn,
@@ -96,7 +100,9 @@ export class Panel {
     this.update(state, { densityMax: null });
   }
 
-  update(state: AppState, extra: { densityMax: number | null }): void {
+  update(state: AppState, extra: { densityMax: number | null; datasetsError?: string | null }): void {
+    this.datasetList.update(state.datasets, state.selection, extra.datasetsError ?? null);
+
     if (state.error) {
       this.banner.hidden = false;
       this.banner.textContent = state.error.unreachable
@@ -114,8 +120,8 @@ export class Panel {
     this.infoBody.replaceChildren(
       ...kv([
         ['Objects', fmt(info?.points)],
-        ['Updates/sec', info ? fmt(info.sim.updates_per_sec) : '–'],
-        ['Simulation', info ? (info.sim.running ? `running (${info.sim.tick_ms} ms tick)` : 'stopped') : '–'],
+        ['Datasets', fmt(info?.datasets)],
+        ['Simulation', info ? (info.sim.running ? `running (${fmt(info.sim.updates_per_sec)} updates/s)` : 'off') : '–'],
         ['Zones', fmt(info?.zones)],
         ['Version', info?.version ?? '–'],
       ]),
@@ -135,7 +141,7 @@ export class Panel {
       );
     }
 
-    legend(this.densityLegend, state.toggles.density, 'Objects per cell (log)', BLUE_RAMP, extra.densityMax);
+    legend(this.densityLegend, state.toggles.density, 'Objects per cell, shown datasets (log)', BLUE_RAMP, extra.densityMax);
     legend(this.zonesLegend, state.toggles.zones, 'Objects per zone in view (log)', ORANGE_RAMP, state.zoneCounts?.max ?? null);
   }
 }
