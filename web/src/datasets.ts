@@ -63,10 +63,21 @@ export const SUB_FILTERS: Record<string, SubFilterDef> = {
     ],
   },
 };
+// `kind` is the ADS-B emitter category (most aircraft report none: `unknown`).
 SUB_FILTERS.opensky = SUB_FILTERS.aircraft = {
   kinds: [
-    { value: 'airborne', label: 'Airborne' },
-    { value: 'on_ground', label: 'On ground' },
+    { value: 'large', label: 'Large' },
+    { value: 'heavy', label: 'Heavy' },
+    { value: 'high_vortex', label: 'High vortex (B757)' },
+    { value: 'small', label: 'Small' },
+    { value: 'light', label: 'Light' },
+    { value: 'rotorcraft', label: 'Rotorcraft' },
+    { value: 'high_performance', label: 'High performance' },
+    { value: 'glider', label: 'Glider' },
+    { value: 'lighter_than_air', label: 'Lighter than air' },
+    { value: 'uav', label: 'UAV' },
+    { value: 'ground_vehicle', label: 'Ground vehicle' },
+    { value: 'unknown', label: 'Unknown' },
   ],
 };
 

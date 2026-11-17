@@ -70,8 +70,8 @@ best effort: the feed doesn't say which bus model is on a trip.
 | `pleasure` | motor yacht |
 | `other`, `""`, unknown | workboat |
 
-**`aircraft` / `opensky`** (`kind` = airborne / on_ground, `route` = callsign, `attr1` = altitude;
-a planned follow-up puts the emitter category name in `kind`)
+**`aircraft` / `opensky`** (`kind` = ADS-B emitter category name or `unknown`, `route` = callsign,
+`attr1` = altitude, `attr2` = 1 on the ground; older data had `kind` = airborne / on_ground)
 
 | Data | Picture |
 |---|---|
@@ -84,9 +84,9 @@ a planned follow-up puts the emitter category name in `kind`)
 
 Airline accents (fin, and engines where the livery has them) for JBU, DAL, EDV, AAL, ENY, UAL,
 SWA, NKS and BAW. Spirit (NKS) also gets its yellow fuselage, and American its bare-metal
-grey. The aircraft feed (PR #9) has `kind` = airborne/on_ground and no emitter category. Its
-follow-up will put the category name in `kind` (OpenSky `extended=1`), and those names are
-already mapped. `unknown` and airborne/on_ground fall back to the callsign and speed rules.
+grey. The aircraft feed puts the category name in `kind` (OpenSky `extended=1`); PR #9 had
+`kind` = airborne/on_ground. `unknown` and airborne/on_ground fall back to the callsign and
+speed rules.
 The feeder saw 0 of 7 aircraft over NYC report a category in one sample, so the fallback
 matters.
 

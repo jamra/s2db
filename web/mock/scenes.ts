@@ -87,8 +87,9 @@ function harbor(): SceneObject[] {
 }
 
 function airports(): SceneObject[] {
-  const ac = (lng: number, lat: number, heading: number, speed: number, kind: string, route: string, alt = 0, loopM = 4000): SceneObject => ({
-    dataset: 'aircraft', lng, lat, heading, speed, loopM, kind, route, attr1: alt, attr2: alt ? -3 : 0,
+  // kind = emitter category: like most real aircraft these report none ('unknown'); attr2 = on ground.
+  const ac = (lng: number, lat: number, heading: number, speed: number, state: 'airborne' | 'on_ground', route: string, alt = 0, loopM = 4000): SceneObject => ({
+    dataset: 'aircraft', lng, lat, heading, speed, loopM, kind: 'unknown', route, attr1: alt, attr2: state === 'on_ground' ? 1 : 0,
   });
   return [
     // LaGuardia: arrivals on runway 22, departures off 13, a regional jet taxiing, gates.
