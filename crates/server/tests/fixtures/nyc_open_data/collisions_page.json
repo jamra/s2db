@@ -1,0 +1,149 @@
+[
+ {
+  "collision_id": "00ceef835d099ca8817b09a3035e6fe4",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "13:15",
+  "latitude": "40.753647",
+  "longitude": "-73.74439",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "1",
+  "contributing_factor_vehicle_1": "Does Not Apply"
+ },
+ {
+  "collision_id": "01ab1a49e3976e963fd7787dbd4d7a8b",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "06:30",
+  "latitude": "40.6017",
+  "longitude": "-73.82002",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "0",
+  "contributing_factor_vehicle_1": "Driver Inattention/Distraction"
+ },
+ {
+  "collision_id": "0390c6a50cf41edc098bcb1cbad395e1",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "15:30",
+  "latitude": "40.672493",
+  "longitude": "-73.85185",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "2",
+  "contributing_factor_vehicle_1": "Does Not Apply"
+ },
+ {
+  "collision_id": "055d881ed97cff79ed7a78091d5ea4e2",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "14:11",
+  "latitude": "40.659653",
+  "longitude": "-73.77383",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "1",
+  "contributing_factor_vehicle_1": "Does Not Apply"
+ },
+ {
+  "collision_id": "08520d44643c41d8ed535b32ffd6ba86",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "18:01",
+  "latitude": "40.817924",
+  "longitude": "-73.930695",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "1",
+  "contributing_factor_vehicle_1": "Does Not Apply"
+ },
+ {
+  "collision_id": "0dcf07266ebe869a0f4dc73566d3f71f",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "15:55",
+  "latitude": "40.747883",
+  "longitude": "-73.975426",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "1",
+  "contributing_factor_vehicle_1": "Does Not Apply"
+ },
+ {
+  "collision_id": "0e0cfa81b427023b11a5cc30bf917d34",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "16:35",
+  "latitude": "40.67954",
+  "longitude": "-73.83175",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "1",
+  "contributing_factor_vehicle_1": "Failure to Yield Right-of-Way"
+ },
+ {
+  "collision_id": "0e68f90f8c37409b6121665fe27ca3ba",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "14:40",
+  "latitude": "40.73614",
+  "longitude": "-73.995804",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "0",
+  "contributing_factor_vehicle_1": "Passing Too Closely"
+ },
+ {
+  "collision_id": "0f5b96454ba5a01982fdebdf1fa4cfb5",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "08:07",
+  "latitude": "40.76498",
+  "longitude": "-73.98808",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "0",
+  "contributing_factor_vehicle_1": "Other Vehicular"
+ },
+ {
+  "collision_id": "10996c97b1e67df2e1aed57ff9256b48",
+  "crash_date": "2026-10-01T00:00:00.000",
+  "crash_time": "10:21",
+  "latitude": "40.869545",
+  "longitude": "-73.88294",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "1",
+  "contributing_factor_vehicle_1": "Failure to Yield Right-of-Way"
+ },
+ {
+  "collision_id": "3c12b551867aa16731d0060e8c00cbb4",
+  "crash_date": "2026-01-02T00:00:00.000",
+  "crash_time": "09:57",
+  "latitude": "40.588562",
+  "longitude": "-74.145836",
+  "number_of_persons_killed": "2",
+  "number_of_persons_injured": "2",
+  "contributing_factor_vehicle_1": "Unsafe Speed"
+ },
+ {
+  "collision_id": "89537d5c14066d4289fa0b08fff0246d",
+  "crash_date": "2026-01-03T00:00:00.000",
+  "crash_time": "18:55",
+  "latitude": "40.59298",
+  "longitude": "-73.78905",
+  "number_of_persons_killed": "1",
+  "number_of_persons_injured": "0",
+  "contributing_factor_vehicle_1": "Does Not Apply"
+ },
+ {
+  "collision_id": "154c89ae40032f13719135531130faf7",
+  "crash_date": "2026-01-02T00:00:00.000",
+  "crash_time": "15:00",
+  "latitude": "0",
+  "longitude": "0",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "0",
+  "contributing_factor_vehicle_1": "Driver Inattention/Distraction"
+ },
+ {
+  "collision_id": "2c8113a64e9159dd953ed4dadfbd2b65",
+  "crash_date": "2026-01-02T00:00:00.000",
+  "crash_time": "09:26",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "0",
+  "contributing_factor_vehicle_1": "Does Not Apply"
+ },
+ {
+  "collision_id": "57fa5c86de35e6b54d4e341d02d46392",
+  "crash_date": "2026-01-02T00:00:00.000",
+  "crash_time": "23:18",
+  "latitude": "40.854534",
+  "longitude": "-73.864",
+  "number_of_persons_killed": "0",
+  "number_of_persons_injured": "1"
+ }
+]

@@ -1989,6 +1989,7 @@ dependencies = [
  "arrow-ipc",
  "arrow-schema",
  "axum",
+ "chrono",
  "clap",
  "geo",
  "geojson",

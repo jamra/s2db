@@ -1,0 +1,1 @@
+{"message":"Query coordinator error: query.soql.no-such-column; No such column: nope_col; position: Map(row -> 1, column -> 8, line -> \"SELECT `nope_col` LIMIT 1\\n       ^\")","errorCode":"query.soql.no-such-column","data":{"column":"nope_col","dataset":"foxtrot.15655","position":{"row":1,"column":8,"line":"SELECT `nope_col` LIMIT 1\n       ^"}}}

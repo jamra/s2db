@@ -1,0 +1,124 @@
+[
+ {
+  "unique_key": "70593801",
+  "created_date": "2026-10-01T00:00:21.000",
+  "complaint_type": "Illegal Parking",
+  "descriptor": "Commercial Overnight Parking",
+  "agency": "NYPD",
+  "latitude": "40.52645912473755",
+  "longitude": "-74.20878241538804"
+ },
+ {
+  "unique_key": "70601297",
+  "created_date": "2026-10-01T00:00:32.000",
+  "complaint_type": "Noise - Street/Sidewalk",
+  "descriptor": "Loud Music/Party",
+  "agency": "NYPD",
+  "latitude": "40.750177175176105",
+  "longitude": "-73.98089667126479"
+ },
+ {
+  "unique_key": "70591590",
+  "created_date": "2026-10-01T00:00:35.000",
+  "complaint_type": "Illegal Parking",
+  "descriptor": "Blocked Hydrant",
+  "agency": "NYPD",
+  "latitude": "40.683357339198075",
+  "longitude": "-73.97381648144413"
+ },
+ {
+  "unique_key": "70597409",
+  "created_date": "2026-10-01T00:00:40.000",
+  "complaint_type": "Illegal Parking",
+  "descriptor": "Blocked Crosswalk",
+  "agency": "NYPD",
+  "latitude": "40.5981291311235",
+  "longitude": "-74.00499091622216"
+ },
+ {
+  "unique_key": "70595311",
+  "created_date": "2026-10-01T00:01:09.000",
+  "complaint_type": "Noise - Street/Sidewalk",
+  "descriptor": "Loud Talking",
+  "agency": "NYPD",
+  "latitude": "40.82350117979487",
+  "longitude": "-73.94885953738944"
+ },
+ {
+  "unique_key": "70615471",
+  "created_date": "2026-10-01T00:01:49.000",
+  "complaint_type": "HEAT/HOT WATER",
+  "descriptor": "ENTIRE BUILDING",
+  "agency": "HPD",
+  "latitude": "40.829461589531974",
+  "longitude": "-73.94079691863257"
+ },
+ {
+  "unique_key": "70607367",
+  "created_date": "2026-10-01T00:02:00.000",
+  "complaint_type": "APPLIANCE",
+  "descriptor": "ELECTRIC/GAS RANGE",
+  "agency": "HPD",
+  "latitude": "40.715832455464714",
+  "longitude": "-73.82146695485547"
+ },
+ {
+  "unique_key": "70608806",
+  "created_date": "2026-10-01T00:02:00.000",
+  "complaint_type": "UNSANITARY CONDITION",
+  "descriptor": "GARBAGE/RECYCLING STORAGE",
+  "agency": "HPD",
+  "latitude": "40.66065278755549",
+  "longitude": "-73.99984501403583"
+ },
+ {
+  "unique_key": "70612261",
+  "created_date": "2026-10-01T00:02:00.000",
+  "complaint_type": "ELECTRIC",
+  "descriptor": "NO LIGHTING",
+  "agency": "HPD",
+  "latitude": "40.66065278755549",
+  "longitude": "-73.99984501403583"
+ },
+ {
+  "unique_key": "70600260",
+  "created_date": "2026-10-01T00:02:07.000",
+  "complaint_type": "Noise - Street/Sidewalk",
+  "descriptor": "Loud Music/Party",
+  "agency": "NYPD",
+  "latitude": "40.8131809972034",
+  "longitude": "-73.88708139616469"
+ },
+ {
+  "unique_key": "70593835",
+  "created_date": "2026-10-01T00:02:28.000",
+  "complaint_type": "Noise - Commercial",
+  "descriptor": "Loud Talking",
+  "agency": "NYPD",
+  "latitude": "40.802218972733094",
+  "longitude": "-73.96442550781637"
+ },
+ {
+  "unique_key": "70602814",
+  "created_date": "2026-10-01T00:02:32.000",
+  "complaint_type": "Illegal Parking",
+  "descriptor": "Unauthorized Bus Layover",
+  "agency": "NYPD",
+  "latitude": "40.76088422651565",
+  "longitude": "-73.979720432048"
+ },
+ {
+  "unique_key": "70595274",
+  "created_date": "2026-10-01T00:09:08.000",
+  "complaint_type": "Noise - Street/Sidewalk",
+  "descriptor": "Loud Music/Party",
+  "agency": "NYPD"
+ },
+ {
+  "unique_key": "70592855",
+  "created_date": "2026-10-01T00:23:16.000",
+  "complaint_type": "Noise - Street/Sidewalk",
+  "descriptor": "Loud Music/Party",
+  "agency": "NYPD"
+ }
+]

@@ -16,6 +16,7 @@
 //! duplicate rows, and nothing holds a per-row id map in memory.
 
 pub mod example;
+pub mod nyc_open_data;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,7 +33,11 @@ use crate::ingest::{self, IngestReply, IngestRequest, IngestRow};
 
 /// Every loader compiled into the server. Each source adds one line here.
 pub fn registry() -> Vec<Box<dyn Loader>> {
-    vec![Box::new(example::Example)]
+    vec![
+        Box::new(example::Example),
+        Box::new(nyc_open_data::Socrata(&nyc_open_data::NYC311)),
+        Box::new(nyc_open_data::Socrata(&nyc_open_data::COLLISIONS)),
+    ]
 }
 
 pub trait Loader: Send {
