@@ -204,19 +204,21 @@ export function airlineOf(callsign: string): string | null {
 export const HOVER_MAX_MS = 26;
 
 /**
- * aircraft (kind = airborne / on_ground today, or the emitter category name such as
- * `heavy` / `rotorcraft` / `unknown` once the feeder adds it; route = callsign; attr1 =
- * altitude in metres): silhouette from the category when there is one, else a guess:
- * anything clearly airborne slower than ~50 kt is a helicopter; registrations (N-numbers)
- * are general aviation, regional and long-haul operators get their typical type, other
- * airlines a narrowbody.
+ * aircraft, two schemas: kind = airborne / on_ground (attr2 = vertical rate), or kind = the
+ * emitter category name (`heavy`, `rotorcraft`, `unknown`, …) with attr2 = on_ground 1 / 0.
+ * Route = callsign. Silhouette from the category when there is one, else a guess: anything
+ * airborne slower than ~50 kt is a helicopter; registrations (N-numbers) are general
+ * aviation, regional and long-haul operators get their typical type, other airlines a
+ * narrowbody. `attr2` is only read as the on-ground flag in the category schema.
  */
-export function aircraftVariant(kind: string, callsign: string, speed = 0, altitude = 0): VehicleVariant {
+export function aircraftVariant(kind: string, callsign: string, speed = 0, attr2 = 0): VehicleVariant {
   for (const part of kind.split(/[:/|,]/)) {
     const v = aircraftCategoryVariant(part);
     if (v) return v;
   }
-  const airborne = kind === 'airborne' || (kind !== 'on_ground' && altitude > 50);
+  // Altitude is no airborne signal: barometric altitude reads negative on final at JFK.
+  const legacy = kind === 'airborne' || kind === 'on_ground';
+  const airborne = legacy ? kind === 'airborne' : attr2 === 0;
   if (airborne && speed > 0 && speed < HOVER_MAX_MS) return 'air_heli';
   const cs = callsign.trim().toUpperCase();
   const airline = airlineOf(cs);
@@ -254,7 +256,7 @@ export function variantFor(dataset: string, kind: string, route: string, attr1: 
       return shipVariant(kind, route);
     case 'aircraft':
     case 'opensky':
-      return aircraftVariant(kind, route, speed, attr1);
+      return aircraftVariant(kind, route, speed, attr2);
     case 'citibike':
       return citibikeVariant(kind, attr1, attr2);
     case 'taxi':
