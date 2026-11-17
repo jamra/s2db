@@ -187,7 +187,7 @@ impl OpenSky {
     pub async fn fetch(&mut self, http: &reqwest::Client) -> anyhow::Result<Fetched> {
         let (lamin, lomin, lamax, lomax) = BBOX;
         let url = format!(
-            "{}/states/all?lamin={lamin}&lomin={lomin}&lamax={lamax}&lomax={lomax}",
+            "{}/states/all?lamin={lamin}&lomin={lomin}&lamax={lamax}&lomax={lomax}&extended=1",
             self.api_url
         );
         let mut retried = false;
@@ -266,10 +266,30 @@ pub fn parse_states(body: &[u8]) -> anyhow::Result<(Vec<IngestRow>, usize)> {
     Ok((rows, skipped))
 }
 
+/// The ADS-B emitter category (state index 17, sent with `extended=1`) as a
+/// short name. 0/1 (no information), parachutists, space vehicles and
+/// obstacles are `unknown`.
+pub fn category_name(code: Option<u64>) -> &'static str {
+    match code {
+        Some(2 | 12) => "light", // 12: ultralight / hang-glider
+        Some(3) => "small",
+        Some(4) => "large",
+        Some(5) => "high_vortex",
+        Some(6) => "heavy",
+        Some(7) => "high_performance",
+        Some(8) => "rotorcraft",
+        Some(9) => "glider",
+        Some(10) => "lighter_than_air",
+        Some(14) => "uav",
+        Some(16 | 17) => "ground_vehicle", // surface emergency / service vehicle
+        _ => "unknown",
+    }
+}
+
 /// One state vector (`[icao24, callsign, origin_country, time_position,
 /// last_contact, longitude, latitude, baro_altitude, on_ground, velocity,
 /// true_track, vertical_rate, sensors, geo_altitude, squawk, spi,
-/// position_source, ...]`) as a row.
+/// position_source, category]`) as a row.
 fn state_row(v: &Value) -> Option<IngestRow> {
     let s = v.as_array()?;
     let num = |i: usize| s.get(i).and_then(Value::as_f64).filter(|x| x.is_finite());
@@ -291,11 +311,11 @@ fn state_row(v: &Value) -> Option<IngestRow> {
         lat,
         heading: num(10),
         speed: num(9),
-        kind: Some(if on_ground { "on_ground" } else { "airborne" }.into()),
+        kind: Some(category_name(s.get(17).and_then(Value::as_u64)).into()),
         route: callsign,
         ts: num(3).or(num(4)),
         attr1: num(7).or(num(13)),
-        attr2: num(11),
+        attr2: Some(if on_ground { 1.0 } else { 0.0 }),
     })
 }
 
@@ -309,7 +329,7 @@ impl Feeder for OpenSky {
             name: "aircraft",
             label: "Aircraft (OpenSky ADS-B)",
             ttl_s: Some(120),
-            attrs: ["altitude (m)", "vertical rate (m/s)"],
+            attrs: ["altitude (m)", "on ground (1/0)"],
         }
     }
 
@@ -348,10 +368,14 @@ impl Feeder for OpenSky {
                         failures = 0;
                         self.polls += 1;
                         let n = rows.len();
+                        let typed = rows
+                            .iter()
+                            .filter(|r| r.kind.as_deref() != Some("unknown"))
+                            .count();
                         let r = ctx.ingest(rows).await?;
                         let credits = remaining.map_or("?".into(), |r| r.to_string());
                         tracing::debug!(
-                            "feed {}: poll {}: {n} aircraft ({skipped} skipped, {} rejected), {credits} credits left",
+                            "feed {}: poll {}: {n} aircraft, {typed} with a category ({skipped} skipped, {} rejected), {credits} credits left",
                             ctx.name(),
                             self.polls,
                             r.rejected
@@ -409,7 +433,7 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use axum::extract::State;
+    use axum::extract::{RawQuery, State};
     use axum::http::{HeaderMap as AxHeaders, StatusCode as AxStatus};
     use axum::response::{IntoResponse, Response};
     use axum::routing::{get, post};
@@ -423,6 +447,11 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/aircraft/states_nyc.json"
     ));
+    /// Recorded with `extended=1` (18 fields per state, index 17 = category).
+    const FIXTURE_EXTENDED: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/aircraft/states_nyc_extended.json"
+    ));
 
     #[test]
     fn parses_recorded_response() {
@@ -430,27 +459,87 @@ mod tests {
         assert_eq!((rows.len(), skipped), (27, 0));
         let ual = rows.iter().find(|r| r.id == "aa07f9").unwrap();
         assert_eq!(ual.route.as_deref(), Some("UAL2613"), "callsign trimmed");
-        assert_eq!(ual.kind.as_deref(), Some("on_ground"));
+        assert_eq!(
+            ual.kind.as_deref(),
+            Some("unknown"),
+            "no category without extended=1"
+        );
+        assert_eq!(ual.attr2, Some(1.0), "on ground");
         assert_eq!((ual.lng, ual.lat), (-74.1746, 40.6856));
         assert_eq!((ual.speed, ual.heading), (Some(9.77), Some(205.31)));
         assert_eq!(ual.ts, Some(1794892514.0));
         assert_eq!(ual.attr1, None, "no altitude on the ground");
 
         let jbu = rows.iter().find(|r| r.id == "ad3581").unwrap();
-        assert_eq!(jbu.kind.as_deref(), Some("airborne"));
         assert_eq!(
             jbu.ts,
             Some(1794892422.0),
             "time_position, not last_contact"
         );
         assert_eq!(jbu.attr1, Some(-76.2), "baro altitude preferred");
-        assert_eq!(jbu.attr2, Some(-3.9), "vertical rate");
+        assert_eq!(jbu.attr2, Some(0.0), "airborne");
 
         let (la, lo, ha, ho) = BBOX;
         assert!(rows
             .iter()
             .all(|r| (la..=ha).contains(&r.lat) && (lo..=ho).contains(&r.lng)));
-        assert!(rows.iter().any(|r| r.kind.as_deref() == Some("airborne")));
+        assert!(rows.iter().any(|r| r.attr2 == Some(0.0)));
+    }
+
+    #[test]
+    fn parses_recorded_extended_response() {
+        let (rows, skipped) = parse_states(FIXTURE_EXTENDED.as_bytes()).unwrap();
+        assert_eq!((rows.len(), skipped), (7, 0));
+        // Recorded overnight: every aircraft reported category 0 (no information).
+        assert!(rows.iter().all(|r| r.kind.as_deref() == Some("unknown")));
+        assert_eq!(rows.iter().filter(|r| r.attr2 == Some(1.0)).count(), 4);
+    }
+
+    #[test]
+    fn emitter_categories() {
+        let row = |cat: &str| {
+            let body = format!(
+                r#"{{"states": [["abc123", "X", "US", 1, 1, -73.9, 40.7, 100, false, 50, 90, 0, null, 120, null, false, 0, {cat}]]}}"#
+            );
+            parse_states(body.as_bytes()).unwrap().0[0]
+                .kind
+                .clone()
+                .unwrap()
+        };
+        assert_eq!(row("4"), "large");
+        assert_eq!(row("6"), "heavy");
+        assert_eq!(row("8"), "rotorcraft");
+        assert_eq!(row("0"), "unknown");
+        assert_eq!(row("null"), "unknown");
+        assert_eq!(row("\"3\""), "unknown", "non-numeric");
+        let names: Vec<_> = (0..=21).map(|c| category_name(Some(c))).collect();
+        assert_eq!(
+            names,
+            [
+                "unknown",
+                "unknown",
+                "light",
+                "small",
+                "large",
+                "high_vortex",
+                "heavy",
+                "high_performance",
+                "rotorcraft",
+                "glider",
+                "lighter_than_air",
+                "unknown",
+                "light",
+                "unknown",
+                "uav",
+                "unknown",
+                "ground_vehicle",
+                "ground_vehicle",
+                "unknown",
+                "unknown",
+                "unknown",
+                "unknown"
+            ]
+        );
     }
 
     #[test]
@@ -551,8 +640,16 @@ mod tests {
         .into_response()
     }
 
-    async fn states(State(m): State<Mock>, h: AxHeaders) -> Response {
+    async fn states(State(m): State<Mock>, RawQuery(q): RawQuery, h: AxHeaders) -> Response {
         m.state_calls.fetch_add(1, Ordering::SeqCst);
+        let q = q.unwrap_or_default();
+        if !q.split('&').any(|p| p == "extended=1") || !q.contains("lamin=40.4") {
+            return (
+                AxStatus::BAD_REQUEST,
+                "expected the NYC box with extended=1",
+            )
+                .into_response();
+        }
         let auth = h
             .get("authorization")
             .map(|v| v.to_str().unwrap().to_string());
@@ -752,7 +849,7 @@ mod tests {
         let ds = engine.datasets();
         let a = ds.iter().find(|d| d.name == "aircraft").unwrap();
         assert_eq!(a.count, 27);
-        assert_eq!(a.attrs, ["altitude (m)", "vertical rate (m/s)"]);
+        assert_eq!(a.attrs, ["altitude (m)", "on ground (1/0)"]);
         assert_eq!(m.token_calls.load(Ordering::SeqCst), 1);
     }
 }

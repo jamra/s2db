@@ -102,21 +102,24 @@ rows written, connects and errors.
 
 #### Aircraft (ADS-B): dataset `aircraft`
 
-Live aircraft over the NYC area including JFK, LGA and EWR (lat 40.4–41.1, lng −74.5 to
-−73.4) from the [OpenSky Network](https://opensky-network.org/) REST API (`/api/states/all`).
-With `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` (an API client from your OpenSky account
-page) it uses OAuth2 client credentials (token cached, refreshed a minute before expiry, replaced
-on a 401) and polls every 15 s; without them it polls anonymously every 60 s. It is on by default
+Live aircraft over the NYC area including JFK, LGA and EWR (lat 40.4–41.1, lng −74.5 to −73.4)
+from the [OpenSky Network](https://opensky-network.org/) REST API (`/api/states/all`). With
+`OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` (an API client from your OpenSky account page)
+it uses OAuth2 client credentials (token cached, refreshed a minute before expiry, replaced on
+a 401) and polls every 15 s; without them it polls anonymously every 60 s. It is on by default
 either way. External id is the ICAO24 address; `heading` is true track; `speed` is ground speed
-in m/s; `kind` is `airborne` or `on_ground`; `route` is the trimmed callsign; `updated_at` is
-the position time (else last contact); `attr1` is altitude in metres (barometric, else
-geometric) and `attr2` vertical rate in m/s. Aircraft unseen for 2 min expire. Each poll costs
-one API credit (4000/day with credentials, 400 anonymous), so either default interval spends
-the daily budget early: below 200 remaining credits (from `X-Rate-Limit-Remaining`) the feeder
-polls every 5 min, and on HTTP 429 it waits `X-Rate-Limit-Retry-After-Seconds` (exponential
-backoff from 60 s when absent; also after failed polls). `--feed-interval aircraft=22` stays
-inside 4000/day. Every 20 polls it logs aircraft and credits left
-(`RUST_LOG=s2db_server::feeds::opensky=debug` for every poll). Expect 10–25 aircraft overnight.
+in m/s; `kind` is the ADS-B emitter category (requested with `extended=1`: `light`, `small`,
+`large`, `high_vortex`, `heavy`, `high_performance`, `rotorcraft`, `glider`,
+`lighter_than_air`, `uav`, `ground_vehicle`, else `unknown`, which is what most aircraft send);
+`route` is the trimmed callsign; `updated_at` is the position time (else last contact); `attr1`
+is altitude in metres (barometric, else geometric) and `attr2` is 1 on the ground, 0 airborne.
+Aircraft unseen for 2 min expire. Each poll costs one API credit (4000/day with credentials,
+400 anonymous), so either default interval spends the daily budget early: below 200 remaining
+credits (from `X-Rate-Limit-Remaining`) the feeder polls every 5 min, and on HTTP 429 it waits
+`X-Rate-Limit-Retry-After-Seconds` (exponential backoff from 60 s when absent; also after
+failed polls). `--feed-interval aircraft=22` stays inside 4000/day. Every 20 polls it logs
+aircraft and credits left (`RUST_LOG=s2db_server::feeds::opensky=debug` for every poll). Expect
+10–25 aircraft overnight.
 
 ### Backend notes
 

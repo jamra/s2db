@@ -104,17 +104,23 @@ export const MOCK_DATASETS: MockDataset[] = [
     name: 'aircraft',
     label: 'Aircraft (OpenSky)',
     ttl_s: 120,
-    attrs: ['altitude (m)', 'vertical rate (m/s)'],
+    attrs: ['altitude (m)', 'on ground (1/0)'],
     share: 0.004,
     place: 'air',
     speed: [60, 230],
     turn: 4,
+    // ADS-B emitter category; most real aircraft send none ('unknown').
     kinds: [
-      ['airborne', 0.9],
-      ['on_ground', 0.1],
+      ['unknown', 0.6],
+      ['large', 0.25],
+      ['heavy', 0.06],
+      ['small', 0.04],
+      ['light', 0.03],
+      ['rotorcraft', 0.02],
     ],
     route: (r) => `${pick(AIRLINES, r)}${100 + Math.floor(r() * 2800)}`,
-    attr: (r, kind) => (kind === 'on_ground' ? [0, 0] : [300 + Math.round(r() * 10_000), Math.round((r() - 0.5) * 30)]),
+    // attr2 = 1 for the ~10% parked at an airport (see World.spawn).
+    attr: (r) => (r() < 0.1 ? [0, 1] : [300 + Math.round(r() * 10_000), 0]),
     ageS: 0,
   },
   {

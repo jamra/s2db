@@ -139,19 +139,20 @@ export class World {
       for (; i < end; i++) {
         const route = d.route(this.rand, i);
         const kind = d.kindOf ? d.kindOf(route) : pickWeighted(d.kinds, this.rand);
-        const [lng, lat] = this.spawn(d.place, i, kind);
+        const [a1, a2] = d.attr(this.rand, kind);
+        const onGround = d.place === 'air' && a2 === 1;
+        const [lng, lat] = this.spawn(d.place, i, onGround);
         this.lng[i] = lng;
         this.lat[i] = lat;
         const moving = d.speed[1] > 0;
         this.heading[i] = !moving ? 0 : d.headings ? d.headings[Math.floor(this.rand() * d.headings.length)]! : this.rand() * 360;
         this.speed[i] = moving ? d.speed[0] + this.rand() * (d.speed[1] - d.speed[0]) : 0;
-        if (kind === 'on_ground') this.speed[i] = Math.min(this.speed[i]!, 8);
+        if (onGround) this.speed[i] = Math.min(this.speed[i]!, 8);
         this.leaf[i] = leafCellId(lat, lng);
         this.zoneOf[i] = this.zoneAt(lng, lat);
         this.ds[i] = k;
         this.kind[i] = kind;
         this.route[i] = route;
-        const [a1, a2] = d.attr(this.rand, kind);
         this.attr1[i] = a1;
         this.attr2[i] = a2;
         this.updatedAt[i] = d.ttl_s === null ? Math.floor((d.epoch ?? now) - this.rand() * d.ageS) : now - Math.floor(this.rand() * 30);
@@ -196,13 +197,13 @@ export class World {
     return Math.sqrt(-2 * Math.log(this.rand() || 1e-12)) * Math.cos(2 * Math.PI * this.rand());
   }
 
-  private spawn(place: Placement, i: number, kind: string): [number, number] {
+  private spawn(place: Placement, i: number, onGround: boolean): [number, number] {
     const b = this.bounds;
     const uniform = (r: Rect): [number, number] => [r.west + this.rand() * (r.east - r.west), r.south + this.rand() * (r.north - r.south)];
     for (;;) {
       let lng: number, lat: number;
       if (place === 'air') {
-        if (kind !== 'on_ground') return uniform(b);
+        if (!onGround) return uniform(b);
         const [ax, ay] = AIRPORTS[i % AIRPORTS.length]!;
         return [ax + this.gaussian() * 0.006, ay + this.gaussian() * 0.004];
       }
