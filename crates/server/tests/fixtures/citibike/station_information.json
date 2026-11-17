@@ -1,0 +1,569 @@
+{
+ "data": {
+  "stations": [
+   {
+    "station_id": "66dc292c-0aca-11e7-82f6-3863bb44ef7c",
+    "name": "Broadway & W 41 St",
+    "short_name": "6560.01",
+    "lon": -73.98658032,
+    "lat": 40.75513557,
+    "region_id": "71",
+    "capacity": 55,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "475c44e1-31e3-4c60-b071-af2ca3f7618c",
+    "name": "Prospect Pl & Nostrand Ave",
+    "short_name": "4025.02",
+    "lon": -73.9503,
+    "lat": 40.67428,
+    "region_id": "71",
+    "capacity": 0,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "29ced315-14b5-4edc-bef2-665316dfe3dd",
+    "name": "W 12 St & Hudson St",
+    "short_name": "5997.10",
+    "lon": -74.00558933615685,
+    "lat": 40.73752993301071,
+    "region_id": "71",
+    "capacity": 45,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "06439006-11b6-44f0-8545-c9d39035f32a",
+    "name": "Vesey St & Church St",
+    "short_name": "5216.06",
+    "lon": -74.01047229766846,
+    "lat": 40.71221958009051,
+    "region_id": "71",
+    "capacity": 78,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "c3062f44-c5b9-4650-a4ec-cc66cbf5b944",
+    "name": "Grand Concourse & E 199 St",
+    "short_name": "8703.05",
+    "lon": -73.88839,
+    "lat": 40.87142,
+    "region_id": "71",
+    "capacity": 21,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "2126623007192357636",
+    "name": "83 St & Narrows Ave",
+    "short_name": "2506.10",
+    "lon": -74.03838,
+    "lat": 40.62757,
+    "region_id": "71",
+    "capacity": 12,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "2124037250266884686",
+    "name": "Colonial Rd & 89 St",
+    "short_name": "2312.02",
+    "lon": -74.03726,
+    "lat": 40.62254,
+    "region_id": "71",
+    "capacity": 12,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "fbaffdbd-dab5-4127-9bd5-36bf58093ea8",
+    "name": "9 Ave & W 204 St",
+    "short_name": "8559.04",
+    "lon": -73.91855701804161,
+    "lat": 40.86169883507865,
+    "region_id": "71",
+    "capacity": 24,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "1817822909864556798",
+    "name": "23 Ave & 31 St",
+    "short_name": "7082.08",
+    "lon": -73.91274864321404,
+    "lat": 40.77423301703027,
+    "region_id": "71",
+    "capacity": 27,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "e152a2e1-c510-404e-a100-24246bb6cc95",
+    "name": "8 St & Astoria Blvd",
+    "short_name": "7068.07",
+    "lon": -73.93266275525093,
+    "lat": 40.7725996921817,
+    "region_id": "71",
+    "capacity": 19,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "66de677e-0aca-11e7-82f6-3863bb44ef7c",
+    "name": "E 106 St & Lexington Ave",
+    "short_name": "7504.18",
+    "lon": -73.945993,
+    "lat": 40.791976,
+    "region_id": "71",
+    "capacity": 27,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "dccaeeb5-c53a-4f48-80e6-05675b71a8c8",
+    "name": "St Nicholas Ave & Manhattan Ave",
+    "short_name": "7723.01",
+    "lon": -73.953149,
+    "lat": 40.809725,
+    "region_id": "71",
+    "capacity": 31,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "d5cabb43-6c78-4022-964e-a8b02470509e",
+    "name": "Sterling St & Nostrand Ave",
+    "short_name": "3657.06",
+    "lon": -73.95076,
+    "lat": 40.66318,
+    "region_id": "71",
+    "capacity": 23,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "9394fb49-583f-4426-8d2f-a2b0ffb584d2",
+    "name": "Stanton St & Norfolk St",
+    "short_name": "5445.07",
+    "lon": -73.986274,
+    "lat": 40.720747,
+    "region_id": "71",
+    "capacity": 49,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "f9ed9a6b-097e-48b9-a9d1-79d084dcd2d9",
+    "name": "Anthony Ave & E 175 St",
+    "short_name": "8319.01",
+    "lon": -73.903869,
+    "lat": 40.846465,
+    "region_id": "71",
+    "capacity": 19,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "493850bd-125b-49f5-932b-bf999504fb06",
+    "name": "Cauldwell Ave & E 161 St",
+    "short_name": "7952.02",
+    "lon": -73.907521,
+    "lat": 40.82188,
+    "region_id": "71",
+    "capacity": 18,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "545a32d3-b74c-4dc2-b82c-a6d185dd4666",
+    "name": "Sheridan Ave & E 168 St",
+    "short_name": "8160.03",
+    "lon": -73.9154,
+    "lat": 40.835334,
+    "region_id": "71",
+    "capacity": 22,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "c4e9905f-457b-4be0-a878-2aa53fa0b09b",
+    "name": "Hart St & Wyckoff Ave",
+    "short_name": "4971.01",
+    "lon": -73.919911,
+    "lat": 40.704876,
+    "region_id": "71",
+    "capacity": 24,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "053312f2-e77e-4674-b28b-ad357fbcb4ee",
+    "name": "8 Ave & W 49 St",
+    "short_name": "6747.07",
+    "lon": -73.98655101656914,
+    "lat": 40.76171227910671,
+    "region_id": "71",
+    "capacity": 65,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "1f8f6714-42a7-45d5-86cd-a093c940b2c9",
+    "name": "Grand Concourse & E 161 St",
+    "short_name": "8021.11",
+    "lon": -73.9227358996868,
+    "lat": 40.82713380423556,
+    "region_id": "71",
+    "capacity": 27,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "6fab98b7-b06a-49d8-a4d1-087ffce0ebcf",
+    "name": "Boston Rd & Prospect Ave",
+    "short_name": "8133.08",
+    "lon": -73.896599,
+    "lat": 40.833246,
+    "region_id": "71",
+    "capacity": 19,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "1860189327773878824",
+    "name": "Crotona Ave & E 183 St",
+    "short_name": "8387.03",
+    "lon": -73.88475,
+    "lat": 40.85157,
+    "region_id": "71",
+    "capacity": 25,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "c606bae0-889c-47c3-8202-9463ef147655",
+    "name": "Lefferts Ave & Albany Ave",
+    "short_name": "3719.02",
+    "lon": -73.94019,
+    "lat": 40.66288,
+    "region_id": "71",
+    "capacity": 24,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "62f8f806-bd04-4282-9c5d-ad4293644e3c",
+    "name": "E Tremont Ave & E 176 St",
+    "short_name": "8356.02",
+    "lon": -73.901883,
+    "lat": 40.847798,
+    "region_id": "71",
+    "capacity": 21,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "66db9e99-0aca-11e7-82f6-3863bb44ef7c",
+    "name": "Stanton St & Mangin St",
+    "short_name": "5326.06",
+    "lon": -73.97628939,
+    "lat": 40.71782143,
+    "region_id": "71",
+    "capacity": 19,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "66dcc8b3-0aca-11e7-82f6-3863bb44ef7c",
+    "name": "Willoughby Ave & Tompkins Ave",
+    "short_name": "4665.02",
+    "lon": -73.94626915,
+    "lat": 40.69425403,
+    "region_id": "71",
+    "capacity": 19,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "1862788202397235246",
+    "name": "Bailey Ave & W 229 St",
+    "short_name": "8741.01",
+    "lon": -73.90467,
+    "lat": 40.87449,
+    "region_id": "71",
+    "capacity": 21,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "1794852638057746848",
+    "name": "63 St & Borden Ave",
+    "short_name": "5611.05",
+    "lon": -73.90321,
+    "lat": 40.72655,
+    "region_id": "71",
+    "capacity": 21,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "66dea7b5-0aca-11e7-82f6-3863bb44ef7c",
+    "name": "E 53 St & 3 Ave",
+    "short_name": "6617.02",
+    "lon": -73.96930575370789,
+    "lat": 40.75763227739443,
+    "region_id": "71",
+    "capacity": 41,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "62b97c1e-9d06-4c5e-b9c3-d76099e37fe4",
+    "name": "Prospect Pl & Vanderbilt Ave",
+    "short_name": "4157.15",
+    "lon": -73.96902144,
+    "lat": 40.67767534,
+    "region_id": "71",
+    "capacity": 27,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "1848241791125254746",
+    "name": "51 Ave & Junction Blvd",
+    "short_name": "6113.07",
+    "lon": -73.86772,
+    "lat": 40.74087,
+    "region_id": "71",
+    "capacity": 19,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "038b7369-9c6e-4eb2-8569-f7461443302f",
+    "name": "Fulton St & Williams Ave",
+    "short_name": "4120.02",
+    "lon": -73.9008,
+    "lat": 40.67709,
+    "region_id": "71",
+    "capacity": 21,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "816e50eb-dc4b-47dc-b773-154e2020cb0d",
+    "name": "52 St & 6 Ave",
+    "short_name": "3084.05",
+    "lon": -74.009441,
+    "lat": 40.642703,
+    "region_id": "71",
+    "capacity": 19,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "2206772051528680770",
+    "name": "62 Dr & 110 St",
+    "short_name": "5936.06",
+    "lon": -73.84904,
+    "lat": 40.73632,
+    "region_id": "71",
+    "capacity": 14,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "2124426307973079924",
+    "name": "Shore Rd & 4 Ave",
+    "short_name": "2009.04",
+    "lon": -74.03513,
+    "lat": 40.6115,
+    "region_id": "71",
+    "capacity": 12,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "66db2a71-0aca-11e7-82f6-3863bb44ef7c",
+    "name": "Barrow St & Hudson St",
+    "short_name": "5805.05",
+    "lon": -74.00674436,
+    "lat": 40.73172428,
+    "region_id": "71",
+    "capacity": 45,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "2171903608969565866",
+    "name": "Jerome Ave & E Mosholu Pkwy N",
+    "short_name": "8824.02",
+    "lon": -73.88426,
+    "lat": 40.88031,
+    "region_id": "71",
+    "capacity": 20,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "66dc81ce-0aca-11e7-82f6-3863bb44ef7c",
+    "name": "E 51 St & Lexington Ave",
+    "short_name": "6659.01",
+    "lon": -73.97207836,
+    "lat": 40.75714758,
+    "region_id": "71",
+    "capacity": 63,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "66dd9fa6-0aca-11e7-82f6-3863bb44ef7c",
+    "name": "E 48 St & 5 Ave",
+    "short_name": "6626.01",
+    "lon": -73.97805914282799,
+    "lat": 40.75724567911726,
+    "region_id": "71",
+    "capacity": 62,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   },
+   {
+    "station_id": "1860188747953293684",
+    "name": "Southern Blvd & E 180 St",
+    "short_name": "8325.08",
+    "lon": -73.88426,
+    "lat": 40.84605,
+    "region_id": "71",
+    "capacity": 19,
+    "rental_uris": {
+     "android": "https://bkn.lft.to/lastmile_qr_scan",
+     "ios": "https://bkn.lft.to/lastmile_qr_scan"
+    },
+    "is_charging": false
+   }
+  ]
+ },
+ "last_updated": 1794890457,
+ "ttl": 60,
+ "version": "2.3"
+}
