@@ -638,8 +638,10 @@ impl Ais {
                         self.tracker.prune(now_s());
                         let c = &self.counters;
                         tracing::info!(
-                            "feed ais: {} vessels, {} frames, {} positions, {} malformed, {} rows written",
-                            self.tracker.vessels(), c.frames, c.positions, c.malformed, c.rows_written
+                            "feed ais: {} vessels, {} frames, {} positions, {} malformed, {} rows written, \
+                             {} connects, {} upstream errors, {} write errors",
+                            self.tracker.vessels(), c.frames, c.positions, c.malformed, c.rows_written,
+                            c.connects, c.upstream_errors, c.write_errors
                         );
                     }
                 }
@@ -738,6 +740,7 @@ mod tests {
     const STREAM: &str = include_str!("../../tests/fixtures/ais/stream.jsonl");
     const MALFORMED: &str = include_str!("../../tests/fixtures/ais/malformed.jsonl");
     const ERROR: &str = include_str!("../../tests/fixtures/ais/error.json");
+    const CAPTURE: &str = include_str!("../../tests/fixtures/ais/capture.jsonl");
     /// 2026-11-16 14:05:00 UTC, a few minutes after the fixture frames.
     const NOW: u32 = 1_794_837_900;
 
@@ -877,6 +880,78 @@ mod tests {
 
         assert!(rows.iter().all(|r| r.ts <= NOW && r.ts > NOW - 600));
         assert!(t.take_pending().is_empty(), "pending is drained");
+    }
+
+    /// The real capture (aisstream.io, NY Harbor, 2026-11-17 05:38–05:54 UTC).
+    #[test]
+    fn real_capture_maps_to_rows() {
+        // 2026-11-17 06:00:00 UTC, after the last captured frame.
+        const NOW: u32 = 1_794_895_200;
+        let mut t = Tracker::default();
+        let mut ignored = 0;
+        for line in CAPTURE.lines() {
+            let frame = parse_frame(line.as_bytes()).unwrap_or_else(|e| panic!("{e}: {line}"));
+            assert!(!matches!(frame, Frame::Error(_)));
+            ignored += matches!(frame, Frame::Ignored) as usize;
+            t.apply(frame, NOW);
+        }
+        // SubscriptionConfirmation.
+        assert_eq!(ignored, 1);
+        let rows = t.take_pending();
+        assert_eq!(rows.len(), 45);
+        assert!(rows.iter().all(|r| {
+            (40.45..=40.95).contains(&r.lat)
+                && (-74.30..=-73.70).contains(&r.lng)
+                && (0.0..360.0).contains(&r.heading)
+                && (0.0..20.0).contains(&r.speed)
+                && r.ts > NOW - 1500
+                && r.ts <= NOW
+        }));
+
+        // Class A with its ShipStaticData (type 70).
+        let hmm = row(&rows, "440176000");
+        assert_eq!(
+            (hmm.kind, hmm.route.as_str(), hmm.heading),
+            ("cargo", "HMM HOPE", 328.0)
+        );
+        assert!((hmm.speed - 5.0 * KNOTS_TO_MS).abs() < 1e-4);
+        assert_eq!(
+            hmm.ts,
+            parse_time_utc("2026-11-17 05:38:49 +0000 UTC").unwrap()
+        );
+        // TrueHeading 511 falls back to Cog; static data (type 39) after the position.
+        let sorensen = row(&rows, "367116570");
+        assert_eq!((sorensen.kind, sorensen.heading), ("other", 269.8));
+        // Type 31 (towing).
+        assert_eq!(row(&rows, "367560590").kind, "tug");
+        // Sog 102.3 is "not available".
+        let charger = row(&rows, "368410790");
+        assert_eq!((charger.speed, charger.heading), (0.0, 216.0));
+        // A pilot boat at 19.8 kn with no gyro.
+        let pilot = row(&rows, "367726790");
+        assert_eq!(
+            (pilot.route.as_str(), pilot.heading),
+            ("PILOT WANDERER", 267.4)
+        );
+        assert!((pilot.speed - 19.8 * KNOTS_TO_MS).abs() < 1e-4);
+        // Class B with an empty MetaData.ShipName, named later by a message 24 part A
+        // whose part B is marked invalid; no type ever arrives.
+        let fever = row(&rows, "338407976");
+        assert_eq!((fever.kind, fever.route.as_str()), ("", "FEVER"));
+
+        // SWEETWATER sent only static data (24A name, then 24B type 37); its next position
+        // picks both up.
+        let pos = CAPTURE
+            .lines()
+            .find(|l| l.contains("StandardClassBPositionReport"))
+            .unwrap()
+            .replace("338407976", "316058828");
+        t.apply(parse_frame(pos.as_bytes()).unwrap(), NOW);
+        let sweet = t.take_pending();
+        assert_eq!(
+            (sweet[0].id.as_str(), sweet[0].kind, sweet[0].route.as_str()),
+            ("316058828", "pleasure", "SWEETWATER")
+        );
     }
 
     #[test]

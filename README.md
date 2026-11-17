@@ -54,7 +54,11 @@ report time. Reports are coalesced per vessel and written every second. Vessels 
 15 min expire (`--feed-ttl ais=secs` to change). Dropped connections and upstream errors
 reconnect with backoff (1 s, doubling to 2 min). `--feed-interval` has no effect (it's a
 stream). `RUST_LOG=s2db_server::feeds::ais=trace` logs raw frames; the subscription, which
-holds the key, is never logged.
+holds the key, is never logged. Expect about 100 vessels and 0.3–0.4 messages/s (measured
+overnight). aisstream relays only some static reports, so `kind` fills in slowly: after
+25 min about 40% of vessels had one (almost all have a name, which also comes with position
+reports). Once a minute the feeder logs vessels, frames,
+rows written, connects and errors.
 
 ### Backend notes
 
