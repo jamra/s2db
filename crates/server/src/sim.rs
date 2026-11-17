@@ -76,6 +76,7 @@ pub fn seed(zones: &ZoneSet, bounds: Rect, n: u32, rng: &mut impl Rng) -> Vec<Po
                 lat,
                 heading: rng.random_range(0.0..360.0),
                 speed: rng.random_range(0.0..=MAX_SPEED),
+                ..Point::default()
             }
         })
         .collect()
@@ -106,7 +107,8 @@ pub fn step(vehicles: &mut [Point], dt: f64, bounds: Rect, rng: &mut impl Rng) {
     }
 }
 
-/// Writes vehicles in chunked atomic batches.
+/// Writes vehicles in chunked atomic batches. Their ids and dataset must
+/// already be set (see `bootstrap`).
 pub fn write_all(engine: &Engine, vehicles: &[Point]) -> s2db_engine::Result<()> {
     for chunk in vehicles.chunks(WRITE_CHUNK) {
         engine.upsert_many(chunk)?;
@@ -203,6 +205,7 @@ mod tests {
             east: -73.99,
             north: 40.71,
         };
+        engine.register_dataset("sim", Default::default()).unwrap();
         let mut rng = rand::rngs::StdRng::seed_from_u64(2);
         let vehicles = seed(&ZoneSet::default(), bounds, 100, &mut rng);
         let status = Arc::new(SimStatus::default());
