@@ -42,6 +42,30 @@ Every object belongs to a dataset (see `CONTRACT.md`, *Objects and datasets*).
 - **Simulator**: `--sim` seeds `--objects N` vehicles into dataset `sim` (re-seeded on every
   start) and moves them every `--tick-ms`.
 
+### NYC Open Data loaders (`nyc311`, `collisions`)
+
+Historical loads from NYC Open Data's Socrata API (`src/loaders/nyc_open_data.rs`): 311
+Service Requests (`erm2-nwe9`) and Motor Vehicle Collisions – Crashes (`h9gi-nx95`).
+
+```sh
+s2db-server load collisions                    # last 12 months (~85k rows)
+s2db-server load nyc311                        # last 12 months (~4M rows)
+s2db-server load nyc311 --opt start=2025-01-01 --opt end=2025-07-01
+```
+
+- Window: `--opt start=YYYY-MM-DD` (default 12 months before today) and `--opt end=YYYY-MM-DD`
+  (exclusive, default tomorrow).
+- Pages of `--opt page=N` rows (default 50000) use a keyset cursor on `(date, id)` and fetch only
+  the needed columns. The next page is downloaded while the current one is written, so memory
+  holds at most two pages.
+- Resumable: after each page is written, the cursor is saved to `.s2db-load/<dataset>.json`
+  (`--opt checkpoint=path|none`). A rerun with the same start continues from there, and
+  `--opt restart=1` starts over. Rows upsert by external id either way, so nothing is duplicated.
+- Rows without coordinates, or outside NYC, are skipped and counted in the log. Network errors,
+  HTTP 429/5xx and truncated bodies are retried with exponential backoff (6 attempts).
+- No key is needed. If `SOCRATA_APP_TOKEN` is set, it is sent as `X-App-Token` for higher rate
+  limits (create one at https://data.cityofnewyork.us/profile/edit/developer_settings).
+
 ### Backend notes
 
 - Building needs clang/libclang for `librocksdb-sys` (`apt-get install -y clang libclang-dev`).

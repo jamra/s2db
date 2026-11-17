@@ -113,6 +113,8 @@ name can be created through `/api/ingest`.
 |-----------|------|------|-------|-------|-------|
 | `sim`     | yes, but no TTL sweep (the simulator owns it) | `vehicle` | — | — | — |
 | `example` | yes, TTL 60 s (demo feeder, off unless named in `--feeds`) | `demo` | — | tick number | — |
+| `nyc311` | no (bulk loader; `updated_at` = `created_date`) | 311 `complaint_type` | `descriptor`, else `agency` | — | — |
+| `collisions` | no (bulk loader; `updated_at` = crash date + time) | `fatal` / `injury` / `property-only` | first contributing factor (`Unspecified` when absent) | persons injured | persons killed |
 
 ## Engine constants (reported by `/api/info`)
 

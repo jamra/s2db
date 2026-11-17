@@ -4,3 +4,4 @@ web/dist/
 *.db/
 /db/
 .DS_Store
+.s2db-load/
