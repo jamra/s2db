@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import type { Rect, ZonesCollection } from '../src/api/types.ts';
 import { leafCellId } from '../src/s2/index.ts';
-import { MOCK_DATASETS, pickWeighted, type MockDataset, type Placement } from './datasets.ts';
+import { MOCK_DATASETS, pickWeighted, stationKind, type MockDataset, type Placement } from './datasets.ts';
+import { along, type SceneObject } from './scenes.ts';
 import { bboxOf, inPolygons, type BBox, type PolygonCoords } from './geo.ts';
 
 type RawFeature = {
@@ -61,7 +62,12 @@ export class World {
   private rand: () => number;
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(opts: { zonesPath: string; objects: number; tickMs?: number; seed?: number; datasets?: MockDataset[] }) {
+  /** Index of the first scene object (hand-placed rows, see mock/scenes.ts); scene objects run to `n`. */
+  readonly sceneStart: number;
+  private scene: SceneObject[];
+  private travelled: Float64Array;
+
+  constructor(opts: { zonesPath: string; objects: number; tickMs?: number; seed?: number; datasets?: MockDataset[]; scene?: SceneObject[] }) {
     let s = (opts.seed ?? 12345) >>> 0;
     this.rand = () => {
       s = (s + 0x6d2b79f5) >>> 0;
@@ -104,9 +110,13 @@ export class World {
         }
     }
 
-    this.n = opts.objects;
     this.tickMs = opts.tickMs ?? 1000;
     this.datasets = opts.datasets ?? MOCK_DATASETS;
+    const dsIndex = new Map(this.datasets.map((d, k) => [d.name, k]));
+    this.scene = (opts.scene ?? []).filter((o) => dsIndex.has(o.dataset));
+    this.sceneStart = opts.objects;
+    this.n = opts.objects + this.scene.length;
+    this.travelled = new Float64Array(this.scene.length);
     this.lng = new Float64Array(this.n);
     this.lat = new Float64Array(this.n);
     this.heading = new Float32Array(this.n);
@@ -122,28 +132,63 @@ export class World {
     const now = Math.floor(Date.now() / 1000);
     // Objects are split by share; rounding leftovers go to the last dataset.
     const totalShare = this.datasets.reduce((a, d) => a + d.share, 0);
+    const random = this.sceneStart;
     let i = 0;
     this.datasets.forEach((d, k) => {
-      const end = k === this.datasets.length - 1 ? this.n : Math.min(this.n, i + Math.round((this.n * d.share) / totalShare));
+      const end = k === this.datasets.length - 1 ? random : Math.min(random, i + Math.round((random * d.share) / totalShare));
       for (; i < end; i++) {
-        const kind = pickWeighted(d.kinds, this.rand);
+        const route = d.route(this.rand, i);
+        const kind = d.kindOf ? d.kindOf(route) : pickWeighted(d.kinds, this.rand);
         const [lng, lat] = this.spawn(d.place, i, kind);
         this.lng[i] = lng;
         this.lat[i] = lat;
-        const moving = d.speed[1] > 0 && kind !== 'anchored' && kind !== 'moored';
-        this.heading[i] = moving ? this.rand() * 360 : 0;
+        const moving = d.speed[1] > 0;
+        this.heading[i] = !moving ? 0 : d.headings ? d.headings[Math.floor(this.rand() * d.headings.length)]! : this.rand() * 360;
         this.speed[i] = moving ? d.speed[0] + this.rand() * (d.speed[1] - d.speed[0]) : 0;
         if (kind === 'on_ground') this.speed[i] = Math.min(this.speed[i]!, 8);
         this.leaf[i] = leafCellId(lat, lng);
         this.zoneOf[i] = this.zoneAt(lng, lat);
         this.ds[i] = k;
         this.kind[i] = kind;
-        this.route[i] = d.route(this.rand, i);
+        this.route[i] = route;
         const [a1, a2] = d.attr(this.rand, kind);
         this.attr1[i] = a1;
         this.attr2[i] = a2;
         this.updatedAt[i] = d.ttl_s === null ? Math.floor((d.epoch ?? now) - this.rand() * d.ageS) : now - Math.floor(this.rand() * 30);
       }
+    });
+    this.scene.forEach((o, j) => {
+      const i = this.sceneStart + j;
+      const k = dsIndex.get(o.dataset)!;
+      const d = this.datasets[k]!;
+      this.lng[i] = o.lng;
+      this.lat[i] = o.lat;
+      this.heading[i] = o.heading;
+      this.speed[i] = o.speed;
+      this.leaf[i] = leafCellId(o.lat, o.lng);
+      this.zoneOf[i] = this.zoneAt(o.lng, o.lat);
+      this.ds[i] = k;
+      this.kind[i] = o.kind;
+      this.route[i] = o.route;
+      this.attr1[i] = o.attr1 ?? 0;
+      this.attr2[i] = o.attr2 ?? 0;
+      this.updatedAt[i] = d.ttl_s === null ? Math.floor(d.epoch ?? now) : now;
+    });
+  }
+
+  /** Scene objects drive straight along their heading and restart after `loopM` metres. */
+  private stepScene(dtS: number, now: number): void {
+    this.scene.forEach((o, j) => {
+      const i = this.sceneStart + j;
+      if (this.datasets[this.ds[i]!]!.ttl_s !== null) this.updatedAt[i] = now;
+      if (o.speed <= 0) return;
+      this.travelled[j]! += o.speed * dtS;
+      if (this.travelled[j]! > (o.loopM ?? 1000)) this.travelled[j] = 0;
+      const [lng, lat] = along(o.lng, o.lat, o.heading, this.travelled[j]!);
+      this.lng[i] = lng;
+      this.lat[i] = lat;
+      this.leaf[i] = leafCellId(lat, lng);
+      this.zoneOf[i] = this.zoneAtApprox(lng, lat);
     });
   }
 
@@ -222,13 +267,15 @@ export class World {
     const b = this.bounds;
     const mPerDegLat = 111_320;
     const now = Math.floor(Date.now() / 1000);
-    for (let i = 0; i < this.n; i++) {
+    this.stepScene(dtS, now);
+    for (let i = 0; i < this.sceneStart; i++) {
       const d = this.datasets[this.ds[i]!]!;
-      if (d.name === 'citibike' && this.kind[i] === 'station' && this.rand() < 0.05) {
+      if (d.name === 'citibike' && this.kind[i]!.startsWith('station_') && this.kind[i] !== 'station_offline' && this.rand() < 0.05) {
         const total = this.attr1[i]! + this.attr2[i]!;
         const bikes = Math.max(0, Math.min(total, this.attr1[i]! + Math.round((this.rand() - 0.5) * 4)));
         this.attr1[i] = bikes;
         this.attr2[i] = total - bikes;
+        this.kind[i] = stationKind(bikes, total - bikes);
         this.updatedAt[i] = now;
       }
       if (this.speed[i] === 0) {

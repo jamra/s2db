@@ -10,6 +10,10 @@ import { datasetTitle, relativeTime } from '../datasets';
 import type { AppState } from '../state';
 import { keepContentRefinement } from '../tiles/refinement';
 import type { DensityTile, PointsTile, TileData } from '../tiles/loader';
+import { VARIANT_LABELS } from '../icons/variants';
+import type { IconMapping } from '../icons/atlas';
+import type { Texture } from '@luma.gl/core';
+import { cachedPictureData, pickedRow, pictureData, pictureLayers } from './vehicles';
 import { BLUE_RAMP, CATEGORICAL, KNN_COLOR, ORANGE_RAMP, POINT_COLOR, cssColor, logScale, rampColor, type RGBA } from './palette';
 
 export type GeoModule = typeof GeoLayers;
@@ -44,34 +48,37 @@ export class DensityScale {
 }
 
 type PointAttributes = { positions: Float64Array; tickTargets: Float64Array; fill: Uint8Array; tick: Uint8Array };
-const pointAttrCache = new WeakMap<PointsBatch, { colors: ReadonlyMap<number, RGBA>; attrs: PointAttributes }>();
+const pointAttrCache = new WeakMap<PointsBatch, { colors: ReadonlyMap<number, RGBA>; rows: Uint32Array | undefined; attrs: PointAttributes }>();
 
 /**
  * Interleaved positions straight from the Arrow lng/lat columns, heading-tick endpoints
  * (zero length for objects that are not moving), and per-point RGBA from the dataset colours.
+ * With `rows`, only those rows of the batch (objects without a picture), in that order.
  */
-export function pointAttributes(b: PointsBatch, colors: ReadonlyMap<number, RGBA>, tickMeters = 30): PointAttributes {
+export function pointAttributes(b: PointsBatch, colors: ReadonlyMap<number, RGBA>, tickMeters = 30, rows?: Uint32Array): PointAttributes {
   const hit = pointAttrCache.get(b);
-  if (hit && hit.colors === colors) return hit.attrs;
-  const positions = new Float64Array(b.length * 2);
-  const tickTargets = new Float64Array(b.length * 2);
-  const fill = new Uint8Array(b.length * 4);
-  const tick = new Uint8Array(b.length * 4);
-  for (let i = 0; i < b.length; i++) {
+  if (hit && hit.colors === colors && hit.rows === rows) return hit.attrs;
+  const n = rows ? rows.length : b.length;
+  const positions = new Float64Array(n * 2);
+  const tickTargets = new Float64Array(n * 2);
+  const fill = new Uint8Array(n * 4);
+  const tick = new Uint8Array(n * 4);
+  for (let k = 0; k < n; k++) {
+    const i = rows ? rows[k]! : k;
     const lng = b.lng[i]!;
     const lat = b.lat[i]!;
     const len = b.speed[i]! > 0 ? tickMeters : 0;
     const rad = (b.heading[i]! * Math.PI) / 180;
-    positions[2 * i] = lng;
-    positions[2 * i + 1] = lat;
-    tickTargets[2 * i] = lng + (Math.sin(rad) * len) / (111_320 * Math.cos((lat * Math.PI) / 180));
-    tickTargets[2 * i + 1] = lat + (Math.cos(rad) * len) / 111_320;
+    positions[2 * k] = lng;
+    positions[2 * k + 1] = lat;
+    tickTargets[2 * k] = lng + (Math.sin(rad) * len) / (111_320 * Math.cos((lat * Math.PI) / 180));
+    tickTargets[2 * k + 1] = lat + (Math.cos(rad) * len) / 111_320;
     const c = colors.get(b.dataset[i]!) ?? POINT_COLOR;
-    fill.set(c, 4 * i);
-    tick.set([c[0], c[1], c[2], 170], 4 * i);
+    fill.set(c, 4 * k);
+    tick.set([c[0], c[1], c[2], 170], 4 * k);
   }
   const attrs = { positions, tickTargets, fill, tick };
-  pointAttrCache.set(b, { colors, attrs });
+  pointAttrCache.set(b, { colors, rows, attrs });
   return attrs;
 }
 
@@ -91,6 +98,10 @@ export type LayerContext = {
   tileQueryKey: string;
   /** Point colour per dataset id. */
   colors: ReadonlyMap<number, RGBA>;
+  /** Dataset name per dataset id (picks each object's picture). */
+  names: ReadonlyMap<number, string>;
+  /** Shared icon atlas; null until the GPU device exists (objects are drawn as dots until then). */
+  atlas: { texture: Texture; mapping: IconMapping } | null;
   densityScale: DensityScale;
   /** Bumped whenever DensityScale grows, to recolour already-loaded tiles. */
   scaleVersion: number;
@@ -118,12 +129,17 @@ function densitySubLayer(ctx: LayerContext, id: string, data: DensityTile): Laye
 
 function pointsSubLayers(ctx: LayerContext, id: string, data: PointsTile): Layer[] {
   const b = data.points;
-  const { positions, tickTargets, fill, tick } = pointAttributes(b, ctx.colors);
+  const pictures = ctx.atlas ? pictureData(b, ctx.names) : null;
+  const rows = pictures?.dotRows;
+  const n = rows ? rows.length : b.length;
+  const { positions, tickTargets, fill, tick } = pointAttributes(b, ctx.colors, 30, rows);
+  const pictureSubLayers = pictures && ctx.atlas ? pictureLayers(id, pictures, ctx.atlas) : [];
+  if (n === 0) return pictureSubLayers;
   return [
     new LineLayer({
       id: `${id}-heading`,
       data: {
-        length: b.length,
+        length: n,
         attributes: {
           getSourcePosition: { value: positions, size: 2 },
           getTargetPosition: { value: tickTargets, size: 2 },
@@ -135,7 +151,7 @@ function pointsSubLayers(ctx: LayerContext, id: string, data: PointsTile): Layer
     }),
     new ScatterplotLayer({
       id,
-      data: { length: b.length, attributes: { getPosition: { value: positions, size: 2 }, getFillColor: { value: fill, size: 4, normalized: true } } },
+      data: { length: n, attributes: { getPosition: { value: positions, size: 2 }, getFillColor: { value: fill, size: 4, normalized: true } } },
       getLineColor: [252, 252, 251, 255],
       stroked: true,
       lineWidthMinPixels: 1,
@@ -143,6 +159,7 @@ function pointsSubLayers(ctx: LayerContext, id: string, data: PointsTile): Layer
       radiusUnits: 'pixels',
       pickable: true,
     }),
+    ...pictureSubLayers,
   ];
 }
 
@@ -160,7 +177,7 @@ function tileLayer(ctx: LayerContext): Layer | null {
     tileSize: 256,
     maxRequests: 64, // TileLoader batches tiles itself; let them all through in one frame
     refinementStrategy: keepContentRefinement as RefinementStrategyFunction,
-    updateTriggers: { getTileData: [ctx.tileQueryKey, ctx.state.maxCells], renderSubLayers: [ctx.scaleVersion, density, points, ctx.colors] },
+    updateTriggers: { getTileData: [ctx.tileQueryKey, ctx.state.maxCells], renderSubLayers: [ctx.scaleVersion, density, points, ctx.colors, ctx.names, ctx.atlas] },
     onTileLoad: (tile) => {
       if (tile.content) ctx.onTileLoaded(tile.content);
     },
@@ -324,10 +341,15 @@ export function tooltip(info: PickingInfo, state: AppState, colors?: ReadonlyMap
     const d = object as { token: string; count: number };
     return { html: `<b>${fmt(d.count)} objects</b>${row('Cell', `${d.token} (L${content.level})`)}` };
   }
-  if (id === 'live-tiles' && content?.kind === 'points' && index >= 0 && info.sourceLayer?.id.endsWith('-points')) {
+  const sub = info.sourceLayer?.id ?? '';
+  if (id === 'live-tiles' && content?.kind === 'points' && index >= 0 && /-(points|vehicles|markers)$/.test(sub)) {
     const b = content.points;
-    if (index >= b.length) return null;
-    return { html: `<b>Object ${b.id[index]}</b>${objectTooltipRows(b, index, state.datasets, Date.now(), colors)}` };
+    const pictures = cachedPictureData(b);
+    const i = pictures ? pickedRow(pictures, sub, index) : sub.endsWith('-points') ? index : -1;
+    if (i < 0 || i >= b.length) return null;
+    const v = pictures?.variants[i];
+    const drawn = v ? row('Drawn as', esc(VARIANT_LABELS[v])) : '';
+    return { html: `<b>Object ${b.id[i]}</b>${objectTooltipRows(b, i, state.datasets, Date.now(), colors)}${drawn}` };
   }
   return null;
 }

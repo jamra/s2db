@@ -75,7 +75,9 @@ describe('contract: mock + client', () => {
     const bikes = await client.points({ rect: MIDTOWN, datasets: ['citibike'] });
     expect(bikes.data.length).toBeGreaterThan(0);
     expect(Array.from(new Set(bikes.data.dataset))).toEqual([ids.get('citibike')]);
-    expect(bikes.data.kind.every((k) => k === 'station' || k === 'station_closed')).toBe(true);
+    // CONTRACT.md's citibike kinds.
+    const citibikeKinds = ['station_has_bikes', 'station_empty', 'station_full', 'station_offline', 'ebike'];
+    expect(bikes.data.kind.every((k) => citibikeKinds.includes(k))).toBe(true);
     expect(bikes.data.updated_at).toBeInstanceOf(Uint32Array);
     expect(bikes.data.attr1).toBeInstanceOf(Float32Array);
     const withBikes = await client.points({ rect: MIDTOWN, datasets: ['citibike'], min_attr1: 1 });

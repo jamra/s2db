@@ -1,6 +1,8 @@
 import type { DatasetInfo } from '../api/types';
 import { datasetRows, type DatasetRow, type DatasetSelection } from '../datasets';
 import { cssColor } from '../layers/palette';
+import { iconDataUrl } from '../icons/atlas';
+import { LEGEND_VARIANT } from '../icons/variants';
 
 export type DatasetEvents = {
   onDataset: (name: string, on: boolean) => void;
@@ -35,7 +37,7 @@ export class DatasetList {
       { class: 'group', id: 'datasets-group' },
       el('legend', {}, 'Datasets'),
       this.body,
-      el('p', { class: 'hint' }, 'Points are coloured by dataset. Density sums the shown datasets; kind filters apply to points, zone counts and kNN.'),
+      el('p', { class: 'hint' }, 'Points are coloured by dataset; buses, cabs, ships, aircraft and Citi Bike are drawn as pictures at street zoom. Density sums the shown datasets; kind filters apply to points, zone counts and kNN.'),
     );
   }
 
@@ -59,7 +61,11 @@ export class DatasetList {
   private build(r: DatasetRow): HTMLElement {
     const toggle = el('input', { type: 'checkbox', 'data-dataset': r.name }) as HTMLInputElement;
     toggle.addEventListener('change', () => this.ev.onDataset(r.name, toggle.checked));
-    const swatch = el('span', { class: 'swatch', style: `background: ${cssColor(r.color)}`, 'aria-hidden': 'true' });
+    // Datasets drawn as pictures show their picture, framed in the dataset colour.
+    const legend = LEGEND_VARIANT[r.name];
+    const swatch = legend
+      ? el('span', { class: 'swatch has-icon', style: `border-color: ${cssColor(r.color)}; background-image: url("${iconDataUrl(legend, 24)}")`, 'aria-hidden': 'true' })
+      : el('span', { class: 'swatch', style: `background: ${cssColor(r.color)}`, 'aria-hidden': 'true' });
     const badge = el('span', { class: `badge ${r.live ? 'live' : 'static'}` }, r.live ? 'live' : 'static');
     const meta = el('div', { class: 'ds-meta' });
     const subInputs: HTMLInputElement[] = [];

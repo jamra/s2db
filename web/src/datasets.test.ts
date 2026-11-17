@@ -49,8 +49,8 @@ describe('dataset colours', () => {
 
   it('gives a shared slot to the first claimant only, and never cycles past eight', () => {
     const c = datasetColors([ds(1, 'opensky', true), ds(2, 'aircraft', true)]);
-    expect(c.get('opensky')).toEqual(CATEGORICAL[3]);
-    expect(c.get('aircraft')).not.toEqual(CATEGORICAL[3]);
+    expect(c.get('opensky')).toEqual(CATEGORICAL[6]);
+    expect(c.get('aircraft')).not.toEqual(CATEGORICAL[6]);
     const many = datasetColors(Array.from({ length: 10 }, (_, i) => ds(i + 1, `d${i}`, false)));
     expect([...many.values()].slice(0, 8)).toEqual(CATEGORICAL);
     expect(many.get('d8')).toEqual(OTHER_COLOR);
