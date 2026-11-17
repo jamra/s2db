@@ -113,6 +113,7 @@ name can be created through `/api/ingest`.
 |-----------|------|------|-------|-------|-------|
 | `sim`     | yes, but no TTL sweep (the simulator owns it) | `vehicle` | — | — | — |
 | `example` | yes, TTL 60 s (demo feeder, off unless named in `--feeds`) | `demo` | — | tick number | — |
+| `taxi`    | no (historical, loader `taxi`); `updated_at` = pickup time (UTC, 2009–2010) | payment: `cash`, `credit`, `no_charge`, `dispute`, `unknown` | vendor: `CMT`, `VTS`, `DDS` | trip distance (mi) | total amount (USD) |
 
 ## Engine constants (reported by `/api/info`)
 

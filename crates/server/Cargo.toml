@@ -16,6 +16,8 @@ tower-http = { version = "0.6", features = ["fs", "compression-gzip", "catch-pan
 arrow-array = "57"
 arrow-schema = "57"
 arrow-ipc = { version = "57", default-features = false }
+arrow-cast = "57"
+parquet = { version = "57", default-features = false, features = ["arrow", "flate2", "flate2-zlib-rs", "zstd", "snap"] }
 clap = { version = "4", features = ["derive", "env"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

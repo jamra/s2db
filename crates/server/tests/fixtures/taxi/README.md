@@ -1,4 +1,4 @@
-# TLC yellow taxi fixtures (WIP)
+# TLC yellow taxi fixtures
 
 Tiny slices of the official TLC Parquet files (https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_YYYY-MM.parquet):
 
@@ -7,3 +7,5 @@ Tiny slices of the official TLC Parquet files (https://d37ci6vzurychx.cloudfront
 - `yellow_tripdata_2009-01_sample.parquet`: 100 good + 25 bad rows. 2009 names: vendor_name, Trip_Pickup_DateTime, Start_Lon/Start_Lat, End_Lon/End_Lat, Payment_Type (CASH/Cash/Credit/CREDIT/No Charge/Dispute).
 
 Regenerate: `python -I make_fixture.py <src.parquet> <dst.parquet> <n_good> <lng_col> <lat_col>` (needs pyarrow).
+
+Used by `crates/server/tests/taxi.rs` (loader `taxi`, `src/loaders/taxi.rs`).
