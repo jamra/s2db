@@ -117,6 +117,7 @@ name can be created through `/api/ingest`.
 | `mta_bus` | yes, TTL 180 s (MTA Bus Time GTFS-RT, polled every 30 s; needs `MTA_BUSTIME_API_KEY`) | `local`, `sbs`, `express`, `shuttle` (from the route id), `bus` when no route | GTFS route id, e.g. `M15`, `M14D+`, `BXM7` (`""` when not on a trip) | bunched: 1 when another bus on the same route and direction is within 200 m, else 0 | — |
 | `ais`     | yes, TTL 900 s | vessel type: `cargo`, `tanker`, `passenger`, `tug`, `pleasure`, `other` (`""` until the vessel's static data arrives) | vessel name (`""` when unknown) | — | — |
 | `taxi`    | no (historical, loader `taxi`); `updated_at` = pickup time (UTC, 2009–2010) | payment: `cash`, `credit`, `no_charge`, `dispute`, `unknown` | vendor: `CMT`, `VTS`, `DDS` | trip distance (mi) | total amount (USD) |
+| `aircraft` | yes, TTL 120 s (OpenSky ADS-B, NYC area incl. JFK/LGA/EWR) | `airborne` / `on_ground` | callsign (trimmed, `""` when none) | altitude, metres (barometric, else geometric) | vertical rate, m/s (+ climbing) |
 
 ## Engine constants (reported by `/api/info`)
 
