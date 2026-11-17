@@ -78,9 +78,14 @@ describe('kind → variant', () => {
     expect(aircraftVariant('high_vortex', '')).toBe('air_narrow');
     expect(aircraftVariant('ground_vehicle', '')).toBe('air_ground');
     expect(aircraftVariant('unknown', 'RPA1')).toBe('air_regional');
-    // Unknown category: slow is a helicopter only when clearly airborne (taxiing jets are not).
-    expect(aircraftVariant('unknown', 'JBU1', 12, 0)).toBe('air_narrow');
-    expect(aircraftVariant('unknown', 'N44', 20, 300)).toBe('air_heli');
+    // Category schema (attr2 = on_ground): slow is a helicopter only when airborne, so
+    // taxiing jets are not; attr2 is never read as on_ground in the airborne/on_ground schema.
+    expect(aircraftVariant('unknown', 'JBU1', 12, 1)).toBe('air_narrow');
+    expect(aircraftVariant('unknown', 'N44', 20, 0)).toBe('air_heli');
+    expect(variantFor('aircraft', 'unknown', 'N44', -76, 0, 20)).toBe('air_heli'); // negative baro altitude on final
+    expect(variantFor('aircraft', 'unknown', 'JBU1', 0, 1, 10)).toBe('air_narrow');
+    expect(aircraftVariant('on_ground', 'N44', 20, 0)).toBe('air_light');
+    expect(aircraftVariant('airborne', 'N44', 20, -3)).toBe('air_heli'); // attr2 = vertical rate here
   });
 
   it('Citi Bike: station fill in eighths, never rounding "some" to empty or full; offline and e-bikes', () => {
