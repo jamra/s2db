@@ -42,6 +42,20 @@ Every object belongs to a dataset (see `CONTRACT.md`, *Objects and datasets*).
 - **Simulator**: `--sim` seeds `--objects N` vehicles into dataset `sim` (re-seeded on every
   start) and moves them every `--tick-ms`.
 
+#### Ships (AIS): dataset `ais`
+
+Live vessels in NY Harbor and its approaches (lat 40.45–40.95, lng −74.30 to −73.70) from
+the [aisstream.io](https://aisstream.io) websocket. It needs a free key from
+<https://aisstream.io/apikeys> (sign in with GitHub) in `AISSTREAM_API_KEY`; without one the
+feeder logs one line and is skipped. External id is the MMSI; `heading` is TrueHeading,
+falling back to course over ground; `speed` is speed over ground in m/s; `kind` is the
+vessel-type bucket from its static report; `route` is the vessel name; `updated_at` is the
+report time. Reports are coalesced per vessel and written every second. Vessels silent for
+15 min expire (`--feed-ttl ais=secs` to change). Dropped connections and upstream errors
+reconnect with backoff (1 s, doubling to 2 min). `--feed-interval` has no effect (it's a
+stream). `RUST_LOG=s2db_server::feeds::ais=trace` logs raw frames; the subscription, which
+holds the key, is never logged.
+
 ### Backend notes
 
 - Building needs clang/libclang for `librocksdb-sys` (`apt-get install -y clang libclang-dev`).

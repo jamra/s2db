@@ -1,0 +1,9 @@
+{"Message":{"PositionReport":{"Cog":22.4,"Latitude":40.67
+{}
+not json at all
+{"MessageType":"PositionReport","MetaData":{"MMSI":366952890,"time_utc":"2026-11-16 14:02:11 +0000 UTC"}}
+{"Message":{"PositionReport":{"Latitude":"forty","Longitude":-74.04,"UserID":366952891}},"MessageType":"PositionReport","MetaData":{"MMSI":366952891,"time_utc":"2026-11-16 14:02:11 +0000 UTC"}}
+{"Message":{"PositionReport":{"Latitude":40.7,"Longitude":-74.0}},"MessageType":"PositionReport","MetaData":{}}
+{"Message":{"PositionReport":{"Cog":10,"Latitude":40.7,"Longitude":-74.0,"Sog":3,"TrueHeading":12,"UserID":366952892}},"MessageType":"PositionReport","MetaData":{"MMSI":366952892,"time_utc":"garbage"}}
+{"Message":{"ShipStaticData":{"Name":null,"Type":"x","UserID":366952893}},"MessageType":"ShipStaticData","MetaData":{"MMSI":366952893}}
+[1,2,3]

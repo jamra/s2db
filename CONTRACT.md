@@ -113,6 +113,7 @@ name can be created through `/api/ingest`.
 |-----------|------|------|-------|-------|-------|
 | `sim`     | yes, but no TTL sweep (the simulator owns it) | `vehicle` | — | — | — |
 | `example` | yes, TTL 60 s (demo feeder, off unless named in `--feeds`) | `demo` | — | tick number | — |
+| `ais`     | yes, TTL 900 s | vessel type: `cargo`, `tanker`, `passenger`, `tug`, `pleasure`, `other` (`""` until the vessel's static data arrives) | vessel name (`""` when unknown) | — | — |
 
 ## Engine constants (reported by `/api/info`)
 
