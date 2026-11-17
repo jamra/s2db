@@ -18,6 +18,7 @@
 //! environment only; never log or print them (use [`FeedContext::secret`]).
 
 pub mod ais;
+pub mod citibike;
 pub mod example;
 
 use std::collections::HashMap;
@@ -40,6 +41,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub fn registry() -> Vec<Box<dyn Feeder>> {
     vec![
         Box::new(example::Example::default()),
+        Box::new(citibike::Citibike::default()),
         Box::new(ais::Ais::default()),
     ]
 }
