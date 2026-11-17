@@ -249,6 +249,11 @@ performance, 8 rotorcraft, 9 glider, 10 lighter-than-air, 11 parachutist, 12 ult
 - **JFK, British Airways widebody:** ![](screenshots/10-icons-jfk.jpg)
 - **Citi Bike around Union Square:** ![](screenshots/10-icons-citibike.jpg)
 
+Real backend (`s2db-server` built from this branch's merge with `main`, live Citi Bike GBFS and
+OpenSky feeds):
+- LaGuardia, real Delta jets at Terminal C gates: ![](screenshots/10-real-backend-lga.jpg)
+- Real Citi Bike stations around Union Square: ![](screenshots/10-real-backend-citibike.jpg)
+
 The mock backend (`mock/scenes.ts`) adds hand-placed rows on top of its random world. These
 are buses on the Midtown avenues, harbor traffic, aircraft at LGA and JFK, and a Citi Bike
 cluster.
