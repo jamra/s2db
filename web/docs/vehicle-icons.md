@@ -76,7 +76,7 @@ a planned follow-up puts the emitter category name in `kind`)
 | Data | Picture |
 |---|---|
 | ADS-B emitter category in `kind`, by name (`light`, `small`, `large`, `high_vortex`, `heavy`, `rotorcraft`, `ground_vehicle`, …), OpenSky number or DO-260 code | light → Cessna, small → regional jet, large / high_vortex → narrowbody, heavy → widebody, rotorcraft → helicopter, ground_vehicle → service van |
-| clearly airborne (`kind` = airborne, or altitude > 50 m) and slower than 26 m/s (~50 kt) | helicopter (no fixed-wing aircraft flies that slowly) |
+| airborne (`kind` = airborne, or on_ground flag `attr2` = 0 in the category schema) and slower than 26 m/s (~50 kt) | helicopter (no fixed-wing aircraft flies that slowly) |
 | N-number or other non-airline callsign | light aircraft (Cessna 172) |
 | regional operator (RPA, EDV, ENY, SKW, ASH, PDT, JIA, GJS, CPZ, QXE) | regional jet (E175) |
 | long-haul-only carrier (BAW, VIR, AFR, DLH, KLM, UAE, …) | widebody (787-class) |
@@ -85,8 +85,8 @@ a planned follow-up puts the emitter category name in `kind`)
 Airline accents (fin, and engines where the livery has them) for JBU, DAL, EDV, AAL, ENY, UAL,
 SWA, NKS and BAW. Spirit (NKS) also gets its yellow fuselage, and American its bare-metal
 grey. The aircraft feed (PR #9) has `kind` = airborne/on_ground and no emitter category. Its
-follow-up will put the category name in `kind` (OpenSky `extended=1`), and those names are
-already mapped. `unknown` and airborne/on_ground fall back to the callsign and speed rules.
+follow-up will put the category name in `kind` (OpenSky `extended=1`) and on_ground in `attr2`,
+and those names are already mapped. `unknown` and airborne/on_ground fall back to the callsign and speed rules.
 The feeder saw 0 of 7 aircraft over NYC report a category in one sample, so the fallback
 matters.
 
