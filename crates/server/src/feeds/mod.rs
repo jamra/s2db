@@ -17,6 +17,7 @@
 //! redacting key values from logged errors. Keys are read from the
 //! environment only; never log or print them (use [`FeedContext::secret`]).
 
+pub mod citibike;
 pub mod example;
 pub mod mta_bus;
 
@@ -40,6 +41,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub fn registry() -> Vec<Box<dyn Feeder>> {
     vec![
         Box::new(example::Example::default()),
+        Box::new(citibike::Citibike::default()),
         Box::new(mta_bus::MtaBus::default()),
     ]
 }

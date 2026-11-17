@@ -113,6 +113,7 @@ name can be created through `/api/ingest`.
 |-----------|------|------|-------|-------|-------|
 | `sim`     | yes, but no TTL sweep (the simulator owns it) | `vehicle` | — | — | — |
 | `example` | yes, TTL 60 s (demo feeder, off unless named in `--feeds`) | `demo` | — | tick number | — |
+| `citibike` | yes, TTL 24 h (stations that leave the feed are deleted at once) | `station_has_bikes`, `station_empty`, `station_full`, `station_offline`, `ebike` (dockless) | station name | bikes available | docks available |
 | `mta_bus` | yes, TTL 180 s (MTA Bus Time GTFS-RT, polled every 30 s; needs `MTA_BUSTIME_API_KEY`) | `local`, `sbs`, `express`, `shuttle` (from the route id), `bus` when no route | GTFS route id, e.g. `M15`, `M14D+`, `BXM7` (`""` when not on a trip) | bunched: 1 when another bus on the same route and direction is within 200 m, else 0 | — |
 
 ## Engine constants (reported by `/api/info`)
