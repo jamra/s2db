@@ -7,7 +7,7 @@ fin), and Citi Bike stations showing how full they are. Everything is drawn by h
 `src/icons/shapes.ts` as SVG path data. Reference photos and spec sheets were used for shape,
 proportions and colour only. No logos, trademarks or traced images are used.
 
-![All icon variants](screenshots/09-icons-gallery.png)
+![All icon variants](screenshots/10-icons-gallery.png)
 
 ## How it works
 
@@ -238,16 +238,16 @@ performance, 8 rotorcraft, 9 glider, 10 lighter-than-air, 11 parachutist, 12 ult
 
 | Before (dots) | After |
 |---|---|
-| ![](screenshots/09-before-midtown.jpg) | ![](screenshots/09-after-midtown.jpg) |
-| ![](screenshots/09-before-lga.jpg) | ![](screenshots/09-after-lga.jpg) |
+| ![](screenshots/10-before-midtown.jpg) | ![](screenshots/10-after-midtown.jpg) |
+| ![](screenshots/10-before-lga.jpg) | ![](screenshots/10-after-lga.jpg) |
 
-- **Midtown buses and cabs:** ![](screenshots/09-icons-midtown.jpg)
-- **34th St SBS artic, with tooltip:** ![](screenshots/09-icons-midtown-tooltip.jpg)
-- **Upper Bay:** Staten Island Ferry, container ship, tugs and helicopters. ![](screenshots/09-icons-harbor.jpg)
-- **Staten Island Ferry close-up:** ![](screenshots/09-icons-si-ferry.jpg)
-- **LaGuardia, Delta narrowbody with tooltip:** ![](screenshots/09-icons-lga.jpg)
-- **JFK, British Airways widebody:** ![](screenshots/09-icons-jfk.jpg)
-- **Citi Bike around Union Square:** ![](screenshots/09-icons-citibike.jpg)
+- **Midtown buses and cabs:** ![](screenshots/10-icons-midtown.jpg)
+- **34th St SBS artic, with tooltip:** ![](screenshots/10-icons-midtown-tooltip.jpg)
+- **Upper Bay:** Staten Island Ferry, container ship, tugs and helicopters. ![](screenshots/10-icons-harbor.jpg)
+- **Staten Island Ferry close-up:** ![](screenshots/10-icons-si-ferry.jpg)
+- **LaGuardia, Delta narrowbody with tooltip:** ![](screenshots/10-icons-lga.jpg)
+- **JFK, British Airways widebody:** ![](screenshots/10-icons-jfk.jpg)
+- **Citi Bike around Union Square:** ![](screenshots/10-icons-citibike.jpg)
 
 The mock backend (`mock/scenes.ts`) adds hand-placed rows on top of its random world. These
 are buses on the Midtown avenues, harbor traffic, aircraft at LGA and JFK, and a Citi Bike
