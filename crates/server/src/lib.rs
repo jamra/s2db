@@ -1,6 +1,7 @@
 //! HTTP API for s2db (see CONTRACT.md).
 
 pub mod arrow;
+pub mod feeds;
 pub mod sim;
 
 use std::path::{Path, PathBuf};

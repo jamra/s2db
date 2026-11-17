@@ -1,0 +1,148 @@
+# MTA Bus Time GTFS-Realtime VehiclePositions fixture (transit_realtime.FeedMessage,
+# protobuf text format). Hand-written from the GTFS-Realtime spec and the shape of
+# MTA Bus Time feeds (vehicle ids like "MTA NYCT_7582", route ids like "M15", bearing
+# but no speed); not recorded live, since recording needs an MTA_BUSTIME_API_KEY.
+#
+# Regenerate the binary with:
+#   protoc --encode=transit_realtime.FeedMessage -I <dir of gtfs-realtime.proto> \
+#     gtfs-realtime.proto < vehicle_positions.textproto > vehicle_positions.pb
+#
+# Header time: 2026-11-17T15:00:00Z (1794927600).
+header {
+  gtfs_realtime_version: "1.0"
+  incrementality: FULL_DATASET
+  timestamp: 1794927600
+}
+# M15 northbound on 1st Ave, ~110 m behind the next one: a bunched pair.
+entity {
+  id: "MTA NYCT_7582"
+  vehicle {
+    trip {
+      trip_id: "MQ_D6-Weekday-SDon-087500_M15_412"
+      start_date: "20261117"
+      route_id: "M15"
+      direction_id: 0
+    }
+    position { latitude: 40.7505 longitude: -73.9701 bearing: 29.0 }
+    current_stop_sequence: 21
+    current_status: IN_TRANSIT_TO
+    timestamp: 1794927590
+    stop_id: "401921"
+    vehicle { id: "MTA NYCT_7582" }
+  }
+}
+entity {
+  id: "MTA NYCT_7590"
+  vehicle {
+    trip {
+      trip_id: "MQ_D6-Weekday-SDon-086500_M15_409"
+      start_date: "20261117"
+      route_id: "M15"
+      direction_id: 0
+    }
+    position { latitude: 40.7514 longitude: -73.9695 bearing: 29.0 }
+    current_stop_sequence: 22
+    current_status: STOPPED_AT
+    timestamp: 1794927585
+    stop_id: "401922"
+    vehicle { id: "MTA NYCT_7590" }
+  }
+}
+# M15 southbound on 2nd Ave, ~150 m from the pair above but the other direction.
+entity {
+  id: "MTA NYCT_4403"
+  vehicle {
+    trip {
+      trip_id: "MQ_D6-Weekday-SDon-088000_M15_330"
+      start_date: "20261117"
+      route_id: "M15"
+      direction_id: 1
+    }
+    position { latitude: 40.7510 longitude: -73.9718 bearing: 209.0 }
+    timestamp: 1794927595
+    vehicle { id: "MTA NYCT_4403" }
+  }
+}
+# B46 pair ~550 m apart on Utica Ave: same route and direction, not bunched.
+entity {
+  id: "MTA NYCT_5251"
+  vehicle {
+    trip { trip_id: "FB_D6-Weekday-087000_B46_101" route_id: "B46" direction_id: 1 }
+    position { latitude: 40.6680 longitude: -73.9310 bearing: 182.5 }
+    timestamp: 1794927580
+    vehicle { id: "MTA NYCT_5251" }
+  }
+}
+entity {
+  id: "MTA NYCT_5260"
+  vehicle {
+    trip { trip_id: "FB_D6-Weekday-086000_B46_99" route_id: "B46" direction_id: 1 }
+    position { latitude: 40.6630 longitude: -73.9308 bearing: 181.0 }
+    timestamp: 1794927588
+    vehicle { id: "MTA NYCT_5260" }
+  }
+}
+# MTA Bus Co. express bus that also reports speed (m/s) and a negative bearing.
+entity {
+  id: "MTABC_3876"
+  vehicle {
+    trip { trip_id: "JA_D6-Weekday-087200_QM2_7" route_id: "QM2" direction_id: 0 }
+    position { latitude: 40.7610 longitude: -73.8300 bearing: -90.0 speed: 11.5 }
+    timestamp: 1794927598
+    vehicle { id: "MTABC_3876" }
+  }
+}
+# On layover with no trip: kept, with an empty route.
+entity {
+  id: "MTA NYCT_1201"
+  vehicle {
+    position { latitude: 40.8020 longitude: -73.9330 }
+    timestamp: 1794927500
+    vehicle { id: "MTA NYCT_1201" }
+  }
+}
+# No vehicle timestamp: falls back to the header timestamp.
+entity {
+  id: "MTA NYCT_6110"
+  vehicle {
+    trip { route_id: "Bx12+" direction_id: 0 }
+    position { latitude: 40.8620 longitude: -73.8900 bearing: 90.0 }
+    vehicle { id: "MTA NYCT_6110" }
+  }
+}
+# Skipped: no position.
+entity {
+  id: "MTA NYCT_9001"
+  vehicle {
+    trip { route_id: "M15" direction_id: 0 }
+    timestamp: 1794927590
+    vehicle { id: "MTA NYCT_9001" }
+  }
+}
+# Skipped: null-island position (0, 0).
+entity {
+  id: "MTA NYCT_9002"
+  vehicle {
+    trip { route_id: "M15" direction_id: 0 }
+    position { latitude: 0 longitude: 0 }
+    timestamp: 1794927590
+    vehicle { id: "MTA NYCT_9002" }
+  }
+}
+# Skipped: last report is older than the dataset TTL.
+entity {
+  id: "MTA NYCT_9003"
+  vehicle {
+    trip { route_id: "M15" direction_id: 0 }
+    position { latitude: 40.7300 longitude: -73.9800 }
+    timestamp: 1794927000
+    vehicle { id: "MTA NYCT_9003" }
+  }
+}
+# Ignored: not a vehicle position.
+entity {
+  id: "alert-1"
+  alert {
+    header_text { translation { text: "Detour" } }
+  }
+}
