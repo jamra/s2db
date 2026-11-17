@@ -67,7 +67,10 @@ pub struct Discovery {
 
 pub fn parse_discovery(body: &[u8]) -> anyhow::Result<Discovery> {
     let env: Envelope = serde_json::from_slice(body).context("gbfs.json")?;
-    let langs = env.data.as_object().context("gbfs.json: data is not an object")?;
+    let langs = env
+        .data
+        .as_object()
+        .context("gbfs.json: data is not an object")?;
     let lang = langs
         .get("en")
         .or_else(|| langs.values().next())
@@ -82,7 +85,12 @@ pub fn parse_discovery(body: &[u8]) -> anyhow::Result<Discovery> {
         feeds: Vec<Feed>,
     }
     let lang: Lang = serde_json::from_value(lang.clone()).context("gbfs.json: feeds")?;
-    let url = |n: &str| lang.feeds.iter().find(|f| f.name == n).map(|f| f.url.clone());
+    let url = |n: &str| {
+        lang.feeds
+            .iter()
+            .find(|f| f.name == n)
+            .map(|f| f.url.clone())
+    };
     Ok(Discovery {
         station_information: url("station_information")
             .context("gbfs.json: no station_information")?,
@@ -218,9 +226,7 @@ pub fn kind(s: &StationStatus) -> &'static str {
 pub fn observed_at(last_reported: Option<u64>, snapshot: u64) -> u64 {
     match last_reported {
         Some(t)
-            if t >= MIN_PLAUSIBLE_TS
-                && t <= snapshot + 300
-                && t + MAX_REPORT_AGE_S >= snapshot =>
+            if t >= MIN_PLAUSIBLE_TS && t <= snapshot + 300 && t + MAX_REPORT_AGE_S >= snapshot =>
         {
             t
         }
@@ -306,6 +312,30 @@ impl Default for Citibike {
 pub struct Snapshot {
     pub rows: Vec<IngestRow>,
     pub gone: Vec<String>,
+    /// The ids to remember once `rows` and `gone` are written.
+    pub seen: HashSet<String>,
+}
+
+/// Ids in `prev` but not in `rows` (gone), and the ids to remember next. When
+/// the dockless feed failed (`bikes_ok == false`) previous bikes are neither
+/// gone nor forgotten.
+pub fn diff_seen(
+    prev: &HashSet<String>,
+    rows: &[IngestRow],
+    bikes_ok: bool,
+) -> (Vec<String>, HashSet<String>) {
+    let mut seen: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let mut gone = Vec::new();
+    for id in prev.iter().filter(|id| !seen.contains(*id)) {
+        if bikes_ok || !id.starts_with("bike:") {
+            gone.push(id.clone());
+        }
+    }
+    if !bikes_ok {
+        seen.extend(prev.iter().filter(|id| id.starts_with("bike:")).cloned());
+    }
+    gone.sort();
+    (gone, seen)
 }
 
 impl Citibike {
@@ -325,7 +355,9 @@ impl Citibike {
     /// overrides it), doubled per consecutive failure up to [`MAX_BACKOFF`].
     pub fn next_delay(&self, configured: Duration) -> Duration {
         let base = match self.feed_ttl {
-            Some(t) if configured == DEFAULT_INTERVAL => t.clamp(Duration::from_secs(10), MAX_BACKOFF),
+            Some(t) if configured == DEFAULT_INTERVAL => {
+                t.clamp(Duration::from_secs(10), MAX_BACKOFF)
+            }
             _ => configured,
         };
         if self.failures == 0 {
@@ -358,9 +390,16 @@ impl Citibike {
             anyhow::bail!("station_information has no stations");
         }
         if doc.skipped > 0 {
-            tracing::warn!("feed citibike: skipped {} malformed stations in station_information", doc.skipped);
+            tracing::warn!(
+                "feed citibike: skipped {} malformed stations in station_information",
+                doc.skipped
+            );
         }
-        self.info = doc.items.into_iter().map(|s| (s.station_id.clone(), s)).collect();
+        self.info = doc
+            .items
+            .into_iter()
+            .map(|s| (s.station_id.clone(), s))
+            .collect();
         self.info_at = Some(Instant::now());
         Ok(())
     }
@@ -378,22 +417,29 @@ impl Citibike {
             .last_updated
             .unwrap_or_else(|| ingest::now_s() as u64);
         let (mut rows, unknown) = station_rows(&self.info, &status.items, snapshot);
-        if !unknown.is_empty()
-            && self.info_at.is_none_or(|t| t.elapsed() >= INFO_MIN_GAP)
-        {
-            tracing::info!("feed citibike: {} unknown stations, refetching information", unknown.len());
+        if !unknown.is_empty() && self.info_at.is_none_or(|t| t.elapsed() >= INFO_MIN_GAP) {
+            tracing::info!(
+                "feed citibike: {} unknown stations, refetching information",
+                unknown.len()
+            );
             self.refresh_info(ctx).await?;
             rows = station_rows(&self.info, &status.items, snapshot).0;
         }
         if status.skipped > 0 {
-            tracing::warn!("feed citibike: skipped {} malformed stations in station_status", status.skipped);
+            tracing::warn!(
+                "feed citibike: skipped {} malformed stations in station_status",
+                status.skipped
+            );
         }
 
         // Dockless bikes are optional: a failure here does not fail the poll,
         // and the previous bikes are kept rather than deleted.
         let mut bikes_ok = true;
         if let Some(url) = &urls.free_bike_status {
-            match Self::get(ctx, url).await.and_then(|b| parse_free_bike_status(&b)) {
+            match Self::get(ctx, url)
+                .await
+                .and_then(|b| parse_free_bike_status(&b))
+            {
                 Ok(doc) => rows.extend(bike_rows(&doc.items, doc.last_updated.unwrap_or(snapshot))),
                 Err(e) => {
                     bikes_ok = false;
@@ -406,19 +452,8 @@ impl Citibike {
             anyhow::bail!("station_status produced no rows");
         }
 
-        let now: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
-        let gone = self
-            .seen
-            .iter()
-            .filter(|id| !now.contains(*id) && (bikes_ok || !id.starts_with("bike:")))
-            .cloned()
-            .collect();
-        let mut seen = now;
-        if !bikes_ok {
-            seen.extend(self.seen.iter().filter(|id| id.starts_with("bike:")).cloned());
-        }
-        self.seen = seen;
-        Ok(Snapshot { rows, gone })
+        let (gone, seen) = diff_seen(&self.seen, &rows, bikes_ok);
+        Ok(Snapshot { rows, gone, seen })
     }
 
     async fn delete(ctx: &FeedContext, ids: Vec<String>) -> anyhow::Result<u64> {
@@ -450,8 +485,15 @@ impl Feeder for Citibike {
         DEFAULT_INTERVAL
     }
 
-    fn poll<'a>(&'a mut self, ctx: &'a FeedContext) -> BoxFuture<'a, anyhow::Result<Vec<IngestRow>>> {
-        Box::pin(async move { Ok(self.fetch(ctx).await?.rows) })
+    fn poll<'a>(
+        &'a mut self,
+        ctx: &'a FeedContext,
+    ) -> BoxFuture<'a, anyhow::Result<Vec<IngestRow>>> {
+        Box::pin(async move {
+            let snap = self.fetch(ctx).await?;
+            self.seen = snap.seen;
+            Ok(snap.rows)
+        })
     }
 
     fn run<'a>(&'a mut self, ctx: &'a FeedContext) -> BoxFuture<'a, anyhow::Result<()>> {
@@ -470,6 +512,9 @@ impl Feeder for Citibike {
                         } else {
                             Self::delete(ctx, snap.gone).await?
                         };
+                        // Only now: if a write fails, the next poll (after a
+                        // restart) still sees the departed ids as gone.
+                        self.seen = snap.seen;
                         tracing::debug!(
                             "feed citibike: {} rows ({} new, {} rejected, {} deleted)",
                             r.upserted,
@@ -508,9 +553,14 @@ mod tests {
     #[test]
     fn discovery_fixture() {
         let d = parse_discovery(&fixture("gbfs.json")).unwrap();
-        assert!(d.station_information.ends_with("/en/station_information.json"));
+        assert!(d
+            .station_information
+            .ends_with("/en/station_information.json"));
         assert!(d.station_status.ends_with("/en/station_status.json"));
-        assert!(d.free_bike_status.unwrap().ends_with("/en/free_bike_status.json"));
+        assert!(d
+            .free_bike_status
+            .unwrap()
+            .ends_with("/en/free_bike_status.json"));
     }
 
     #[test]
@@ -521,7 +571,11 @@ mod tests {
         assert_eq!((status.items.len(), status.skipped), (40, 0));
         assert_eq!(status.ttl, Some(60));
         let snapshot = status.last_updated.unwrap();
-        let map: HashMap<_, _> = info.items.into_iter().map(|s| (s.station_id.clone(), s)).collect();
+        let map: HashMap<_, _> = info
+            .items
+            .into_iter()
+            .map(|s| (s.station_id.clone(), s))
+            .collect();
         let (rows, unknown) = station_rows(&map, &status.items, snapshot);
         assert!(unknown.is_empty());
         assert_eq!(rows.len(), 40);
@@ -530,17 +584,31 @@ mod tests {
             assert!(count(k) > 0, "fixture has no {k}");
         }
         for r in &rows {
-            assert!((-74.3..-73.6).contains(&r.lng) && (40.4..41.0).contains(&r.lat), "{r:?}");
+            assert!(
+                (-74.3..-73.6).contains(&r.lng) && (40.4..41.0).contains(&r.lat),
+                "{r:?}"
+            );
             assert!(!r.route.as_deref().unwrap().is_empty());
             let ts = r.ts.unwrap() as u64;
             assert!(ts >= MIN_PLAUSIBLE_TS && ts <= snapshot + 300, "{r:?}");
         }
         // The first fixture station: Broadway & W 41 St, uninstalled, last_reported 86400.
-        let first = rows.iter().find(|r| r.route.as_deref() == Some("Broadway & W 41 St")).unwrap();
+        let first = rows
+            .iter()
+            .find(|r| r.route.as_deref() == Some("Broadway & W 41 St"))
+            .unwrap();
         assert_eq!(first.kind.as_deref(), Some(KIND_OFFLINE));
-        assert_eq!(first.ts, Some(snapshot as f64), "placeholder timestamp replaced");
+        assert_eq!(
+            first.ts,
+            Some(snapshot as f64),
+            "placeholder timestamp replaced"
+        );
         // Stations with bikes carry their counts.
-        let s = status.items.iter().find(|s| kind(s) == KIND_HAS_BIKES).unwrap();
+        let s = status
+            .items
+            .iter()
+            .find(|s| kind(s) == KIND_HAS_BIKES)
+            .unwrap();
         let r = rows.iter().find(|r| r.id == s.station_id).unwrap();
         assert_eq!(r.attr1, Some(s.num_bikes_available as f64));
         assert_eq!(r.attr2, Some(s.num_docks_available.unwrap() as f64));
@@ -629,12 +697,36 @@ mod tests {
     }
 
     #[test]
+    fn departed_ids_are_gone_unless_their_feed_failed() {
+        let row = |id: &str| IngestRow {
+            id: id.into(),
+            ..IngestRow::default()
+        };
+        let prev: HashSet<String> = ["1", "2", "bike:a", "bike:b"].map(String::from).into();
+        let rows = [row("1"), row("3"), row("bike:a")];
+        let (gone, seen) = diff_seen(&prev, &rows, true);
+        assert_eq!(gone, ["2", "bike:b"]);
+        assert_eq!(seen, ["1", "3", "bike:a"].map(String::from).into());
+        // free_bike_status failed: stations still diff, bikes are kept.
+        let (gone, seen) = diff_seen(&prev, &rows[..2], false);
+        assert_eq!(gone, ["2"]);
+        assert_eq!(
+            seen,
+            ["1", "3", "bike:a", "bike:b"].map(String::from).into()
+        );
+    }
+
+    #[test]
     fn delay_follows_ttl_and_backs_off() {
         let mut c = Citibike::new("http://x");
         assert_eq!(c.next_delay(DEFAULT_INTERVAL), DEFAULT_INTERVAL);
         c.feed_ttl = Some(Duration::from_secs(30));
         assert_eq!(c.next_delay(DEFAULT_INTERVAL), Duration::from_secs(30));
-        assert_eq!(c.next_delay(Duration::from_secs(5)), Duration::from_secs(5), "override wins");
+        assert_eq!(
+            c.next_delay(Duration::from_secs(5)),
+            Duration::from_secs(5),
+            "override wins"
+        );
         c.failures = 1;
         assert_eq!(c.next_delay(DEFAULT_INTERVAL), Duration::from_secs(60));
         c.failures = 30;

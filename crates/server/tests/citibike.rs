@@ -80,8 +80,14 @@ async fn feeds_fixtures_and_answers_nearest_bike() {
     });
     let fake = Router::new()
         .route("/gbfs.json", get(discovery))
-        .route("/en/station_information.json", get(|| async { fixture("station_information.json") }))
-        .route("/en/free_bike_status.json", get(|| async { fixture("free_bike_status.json") }))
+        .route(
+            "/en/station_information.json",
+            get(|| async { fixture("station_information.json") }),
+        )
+        .route(
+            "/en/free_bike_status.json",
+            get(|| async { fixture("free_bike_status.json") }),
+        )
         .route("/en/station_status.json", get(status))
         .with_state(up.clone());
     let fake_task = tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
@@ -198,7 +204,12 @@ async fn feeds_fixtures_and_answers_nearest_bike() {
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap();
     assert_eq!(names.value(0), best.1);
-    assert!((dist.value(0) - best.0).abs() < 1.0, "{} vs {}", dist.value(0), best.0);
+    assert!(
+        (dist.value(0) - best.0).abs() < 1.0,
+        "{} vs {}",
+        dist.value(0),
+        best.0
+    );
 
     // A station that leaves the feed is deleted on the next poll.
     up.drop_first_station.store(true, Ordering::SeqCst);
