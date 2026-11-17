@@ -46,6 +46,14 @@ Every object belongs to a dataset (see `CONTRACT.md`, *Objects and datasets*).
   [--batch-size N] [--replace] [--opt key=value ...]`. Batches go through `/api/ingest` of a
   running server, or straight into a database the server is not using (`--db`). Re-running a
   load upserts by external id, so nothing is duplicated.
+  - `taxi`: NYC TLC yellow taxi pickups (dataset `taxi`, static, no key). Downloads the
+    monthly Parquet file from the TLC CDN once into `data/taxi/` (git-ignored; 2010-01 is
+    515 MB) and loads the first 1M pickups inside NYC. Options: `--opt month=YYYY-MM`
+    (2009-01..2010-12, the only files with pickup coordinates; default 2010-01),
+    `--opt rows=N|all` (default 1000000), `--opt file=path.parquet` (no download),
+    `--opt cache_dir=dir`, `--opt url=...`. Rows with zero or out-of-NYC coordinates are skipped
+    and counted. External ids are `<month>:<row index>`. Example:
+    `s2db-server load taxi --opt rows=200000`.
 - **Simulator**: `--sim` seeds `--objects N` vehicles into dataset `sim` (re-seeded on every
   start) and moves them every `--tick-ms`.
 
