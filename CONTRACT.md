@@ -114,6 +114,7 @@ name can be created through `/api/ingest`.
 | `sim`     | yes, but no TTL sweep (the simulator owns it) | `vehicle` | — | — | — |
 | `example` | yes, TTL 60 s (demo feeder, off unless named in `--feeds`) | `demo` | — | tick number | — |
 | `citibike` | yes, TTL 24 h (stations that leave the feed are deleted at once) | `station_has_bikes`, `station_empty`, `station_full`, `station_offline`, `ebike` (dockless) | station name | bikes available | docks available |
+| `ais`     | yes, TTL 900 s | vessel type: `cargo`, `tanker`, `passenger`, `tug`, `pleasure`, `other` (`""` until the vessel's static data arrives) | vessel name (`""` when unknown) | — | — |
 
 ## Engine constants (reported by `/api/info`)
 
