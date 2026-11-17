@@ -19,12 +19,13 @@ npm run typecheck && npm test
 |---|---|
 | `src/api/` | Typed client for every endpoint. Arrow streams are decoded into typed arrays and checked against the contract schema (`SchemaError` names every bad column); `X-Query-Stats` and `Server-Timing` are parsed. `ApiError.unreachable` covers network failures and the dev proxy's bare 5xx. |
 | `src/tiles/` | Pure, unit-tested tile logic: z/x/y → rect, zoom → S2 level, points-vs-density, batching loader, LRU cache, live refresh clock, TileLayer refinement strategy. |
-| `src/layers/` | deck.gl layers: density (S2Layer), points (binary ScatterplotLayer + heading ticks), zones choropleth, plan, kNN; tooltips; palettes. |
+| `src/layers/` | deck.gl layers: density (S2Layer), points (binary ScatterplotLayer + heading ticks), pictures (`vehicles.ts`: true-scale vehicle icons, Citi Bike markers, bunched-bus rings), zones choropleth, plan, kNN; tooltips; palettes. |
+| `src/icons/` | Top-down vehicle drawings (buses, cabs, ships, aircraft, Citi Bike) as SVG path data, the kind → variant mapping and metres → pixels sizing (pure, unit-tested), and the shared icon atlas. Research, sizes and sources: `docs/vehicle-icons.md`. |
 | `src/datasets.ts` | Dataset selection (pure, unit-tested): toggles and kind sub-filters, the per-dataset colour map, and how a selection becomes API filters (`queryParts`). |
 | `src/ui/` | Side panel: dataset list (from `/api/datasets`), layer toggles, `max_cells` slider, live toggle, kNN `k`, plan stats, server info, error banner, legends. |
 | `src/s2/` | Small S2 port: lat/lng → cell id → token and token → centre, tested against the `s2-geometry` reference. |
 | `src/map/` | MapLibre 6 ↔ deck.gl 9.4 compatibility shim (see below). |
-| `mock/` | Dev-only mock backend (Vite plugin, `--mode mock`): real NTA zones, seven fake datasets (`mock/datasets.ts`: Citi Bike, buses, vessels, aircraft, 311, collisions, taxi) with the v2 columns and filters, Arrow IPC built with `tableToIPC(…, 'stream')`, stats headers. |
+| `mock/` | Dev-only mock backend (Vite plugin, `--mode mock`): real NTA zones, seven fake datasets (`mock/datasets.ts`: Citi Bike, buses, vessels, aircraft, 311, collisions, taxi) with the v2 columns, kinds and filters, hand-placed sample rows for street-level views (`mock/scenes.ts`: Midtown buses and cabs, Upper Bay ships, LGA/JFK aircraft, a Citi Bike cluster), Arrow IPC built with `tableToIPC(…, 'stream')`, stats headers. |
 | `test/` | Contract tests: the real client against the mock over HTTP. |
 
 ## Tile logic
@@ -47,6 +48,9 @@ npm run typecheck && npm test
   Bike "has bikes", collision severity, aircraft on ground) get their own group. Results are
   concatenated (points), summed (zone counts) or merged by distance (kNN). Density counts
   whole datasets, since the API keeps counts per dataset only.
+- **Pictures**: at street zoom, objects of known datasets are drawn as top-down pictures at
+  true scale in metres (rotated by heading, with a per-variant minimum pixel size) instead of
+  dots: see `docs/vehicle-icons.md`. Other datasets keep the dots.
 - **Colours**: fixed categorical slots (the 8-colour palette in `layers/palette.ts`),
   preferred per known dataset name, otherwise free slots in id order, then a neutral grey.
   The panel swatches are the legend.

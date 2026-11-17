@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { Connect, Plugin } from 'vite';
 import { createMockMiddleware } from './server.ts';
+import { sampleScenes } from './scenes.ts';
 import { World } from './world.ts';
 
 export const ZONES_PATH = fileURLToPath(new URL('../../data/nyc_nta.geojson', import.meta.url));
@@ -17,7 +18,7 @@ export function mockApi(opts: { objects?: number } = {}): Plugin {
   }) => {
     const objects = opts.objects ?? Number(process.env.MOCK_OBJECTS ?? 50_000);
     const t0 = performance.now();
-    const world = new World({ zonesPath: ZONES_PATH, objects });
+    const world = new World({ zonesPath: ZONES_PATH, objects, scene: sampleScenes() });
     world.start();
     server.config.logger.info(
       `  s2db mock API: ${objects} objects in ${world.zones.length} zones (${Math.round(performance.now() - t0)} ms)`,

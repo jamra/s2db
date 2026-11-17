@@ -26,6 +26,9 @@ import { mapZoomToTileZ, viewportRect, zoomToLevel } from './tiles/geometry';
 import { TileLoader, type TileData, type TilePart } from './tiles/loader';
 import { RefreshClock } from './tiles/refresh';
 import { Panel } from './ui/panel';
+import { getAtlas, type IconMapping } from './icons/atlas';
+import { ALL_VARIANTS } from './icons/variants';
+import type { Device, Texture } from '@luma.gl/core';
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
@@ -37,6 +40,8 @@ let scaleVersion = 0;
 let geo: GeoModule | null = null;
 let beforeId: string | undefined;
 let colors: ReadonlyMap<number, RGBA> = new Map();
+let names: ReadonlyMap<number, string> = new Map();
+let atlas: { texture: Texture; mapping: IconMapping } | null = null;
 let datasetsError: string | null = null;
 let lastStaticSig = '';
 
@@ -147,10 +152,36 @@ const overlay = new MapboxOverlay({
   interleaved: true,
   layers: [],
   getTooltip: (info) => tooltip(info, state, colors),
+  onDeviceInitialized: (device: Device) => {
+    atlas = createAtlasTexture(device);
+    scheduleRender();
+  },
 });
 map.addControl(overlay);
 
 // --- rendering --------------------------------------------------------------------
+
+/**
+ * Upload the icon atlas once and share the texture with every tile's icon layers (passing
+ * the canvas instead would make deck.gl upload a copy per layer).
+ */
+function createAtlasTexture(device: Device): { texture: Texture; mapping: IconMapping } | null {
+  try {
+    const { canvas, mapping } = getAtlas(ALL_VARIANTS);
+    const texture = device.createTexture({
+      data: canvas,
+      width: canvas.width,
+      height: canvas.height,
+      mipLevels: device.getMipLevelCount(canvas.width, canvas.height),
+      sampler: { minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' },
+    });
+    if (device.type === 'webgl') (texture as Texture & { generateMipmapsWebGL(): void }).generateMipmapsWebGL();
+    return { texture, mapping };
+  } catch (err) {
+    console.error('Icon atlas unavailable; drawing dots.', err);
+    return null;
+  }
+}
 
 let renderQueued = false;
 function scheduleRender(): void {
@@ -183,6 +214,8 @@ function render(): void {
         getTileData: ({ index }) => loader.load(index, query),
         tileQueryKey: parts.map((p) => p.key).join('|'),
         colors,
+        names,
+        atlas,
         densityScale,
         scaleVersion,
         onTileLoaded: (data: TileData) => {
@@ -223,7 +256,10 @@ async function pollDatasets(): Promise<void> {
     state.datasets = list;
     datasetsError = null;
     const added = syncSelection(state.selection, list);
-    if (namesChanged) colors = colorsById(list);
+    if (namesChanged) {
+      colors = colorsById(list);
+      names = new Map(list.map((d) => [d.id, d.name]));
+    }
     const staticChanged = staticSignature(list) !== lastStaticSig;
     // A static dataset gained or lost rows: its cached tiles and query results are stale.
     if (staticChanged && !first) state.staticVersion++;
@@ -348,4 +384,4 @@ import('@deck.gl/geo-layers')
   .catch(reportError);
 
 // Expose for debugging and browser checks.
-Object.assign(window, { s2db: { map, state, loader, clock, overlay } });
+Object.assign(window, { s2db: { map, state, loader, clock, overlay, client } });

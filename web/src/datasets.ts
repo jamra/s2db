@@ -14,11 +14,11 @@ const SLOT_BY_NAME: Record<string, number> = {
   citibike: 0, // blue
   mta_bus: 1, // orange
   ais: 2, // aqua
-  aircraft: 3, // yellow
-  opensky: 3,
+  taxi: 3, // yellow, like the cabs drawn at street zoom
   nyc311: 4, // magenta
   sim: 5, // green
-  taxi: 6, // purple
+  aircraft: 6, // purple
+  opensky: 6,
   collisions: 7, // red
 };
 
