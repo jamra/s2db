@@ -1,6 +1,6 @@
 // Mock implementation of every CONTRACT.md endpoint, as a connect-style middleware.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Info, Plan, Rect, Stats } from '../src/api/types.ts';
+import type { DatasetInfo, Info, Plan, Rect, Stats } from '../src/api/types.ts';
 import { approxCellEdgeDeg, cellCenter, cellLevel, parentAtLevel, rangeMin, toToken } from '../src/s2/index.ts';
 import { toArrowStream, type Column } from './arrow.ts';
 import { cover, findRange, mergeRanges, type KeyRange } from './coverer.ts';
@@ -39,6 +39,69 @@ function maxCells(body: Record<string, unknown>): number {
   return Math.max(1, Math.min(256, Math.round(num(body.max_cells, 'max_cells'))));
 }
 
+function strings(v: unknown, name: string): string[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new BadRequest(`${name} must be an array of strings`);
+  return v as string[];
+}
+
+type RowFilter = (i: number) => boolean;
+
+/**
+ * The contract's optional Filter. `attrFields` false (aggregate) rejects kinds/routes/min_attr1
+ * with a 400, as the real server does: counts are kept per dataset only.
+ */
+function parseFilter(world: World, body: Record<string, unknown>, attrFields = true): RowFilter {
+  const datasets = strings(body.datasets, 'datasets');
+  const kinds = strings(body.kinds, 'kinds');
+  const routes = strings(body.routes, 'routes');
+  const minAttr1 = body.min_attr1 === undefined ? undefined : num(body.min_attr1, 'min_attr1');
+  if (!attrFields && (kinds || routes || minAttr1 !== undefined))
+    throw new BadRequest('kinds, routes and min_attr1 are not supported here: counts are kept per dataset');
+  const dsIdx = datasets && new Set(world.datasets.flatMap((d, k) => (datasets.includes(d.name) ? [k] : [])));
+  const kindSet = kinds && new Set(kinds);
+  const routeSet = routes && new Set(routes);
+  return (i) =>
+    (!dsIdx || dsIdx.has(world.ds[i]!)) &&
+    (!kindSet || kindSet.has(world.kind[i]!)) &&
+    (!routeSet || routeSet.has(world.route[i]!)) &&
+    (minAttr1 === undefined || world.attr1[i]! >= minAttr1);
+}
+
+/** The per-object attribute columns of /api/points and /api/knn. */
+function attributeColumns(world: World, rows: ArrayLike<number>): Column[] {
+  const ids = Uint16Array.from(world.datasets, (d) => d.id);
+  const pick = <T>(f: (i: number) => T) => Array.from(rows, f);
+  return [
+    { name: 'dataset', type: 'UInt16', values: Uint16Array.from(rows, (i) => ids[world.ds[i]!]!) },
+    { name: 'kind', type: 'Utf8', values: pick((i) => world.kind[i]!) },
+    { name: 'route', type: 'Utf8', values: pick((i) => world.route[i]!) },
+    { name: 'updated_at', type: 'UInt32', values: Uint32Array.from(rows, (i) => world.updatedAt[i]!) },
+    { name: 'attr1', type: 'Float32', values: Float32Array.from(rows, (i) => world.attr1[i]!) },
+    { name: 'attr2', type: 'Float32', values: Float32Array.from(rows, (i) => world.attr2[i]!) },
+  ];
+}
+
+export function datasetInfos(world: World): DatasetInfo[] {
+  const count = new Array<number>(world.datasets.length).fill(0);
+  const last = new Array<number>(world.datasets.length).fill(0);
+  for (let i = 0; i < world.n; i++) {
+    const k = world.ds[i]!;
+    count[k]!++;
+    last[k] = Math.max(last[k]!, world.updatedAt[i]!);
+  }
+  return world.datasets.map((d, k) => ({
+    id: d.id,
+    name: d.name,
+    label: d.label,
+    live: d.ttl_s !== null,
+    ttl_s: d.ttl_s,
+    count: count[k]!,
+    last_update: count[k] ? last[k]! : null,
+    attrs: d.attrs,
+  }));
+}
+
 /** Candidate rows: objects within the rect grown by `padDeg` (cheap prefilter). */
 function candidates(world: World, r: Rect, padDeg = 0): number[] {
   const midLat = (r.south + r.north) / 2;
@@ -52,7 +115,7 @@ function candidates(world: World, r: Rect, padDeg = 0): number[] {
 type Execution = { ranges: KeyRange[]; scanned: number[]; returned: number[]; rows: number[]; stats: Stats };
 
 /** Run the "engine" plan for a rect: covering → merged ranges → range scans → exact filter. */
-function execute(world: World, rect: Rect, mc: number, limit = Infinity): Execution {
+function execute(world: World, rect: Rect, mc: number, filter: RowFilter, limit = Infinity): Execution {
   const t0 = performance.now();
   const cells = cover(rect, mc, KEY_LEVEL);
   const ranges = mergeRanges(cells);
@@ -65,7 +128,7 @@ function execute(world: World, rect: Rect, mc: number, limit = Infinity): Execut
     const k = findRange(ranges, world.leaf[i]!);
     if (k < 0) continue;
     scanned[k]!++;
-    if (inRect(world.lng[i]!, world.lat[i]!, rect)) {
+    if (inRect(world.lng[i]!, world.lat[i]!, rect) && filter(i)) {
       if (rows.length >= limit) {
         truncated = true;
         continue;
@@ -99,17 +162,17 @@ export function handle(world: World, method: string, path: string, body: Record<
         key_level: KEY_LEVEL,
         count_levels: COUNT_LEVELS,
         points: world.n,
+        datasets: world.datasets.length,
         zones: world.zones.length,
         bounds: world.bounds,
-        sim: {
-          running: world.running,
-          objects: world.n,
-          tick_ms: world.tickMs,
-          updates_per_sec: world.running ? Math.round((world.n * 1000) / world.tickMs) : 0,
-        },
+        // Like the real server without --sim: the moving objects are feeds, not the simulator.
+        sim: { running: false, objects: 0, tick_ms: world.tickMs, updates_per_sec: 0 },
       };
       return { status: 200, kind: 'json', body: info };
     }
+
+    case 'GET /api/datasets':
+      return { status: 200, kind: 'json', body: { datasets: datasetInfos(world) } };
 
     case 'GET /api/zones':
       return { status: 200, kind: 'json', body: world.zonesGeoJson };
@@ -117,7 +180,7 @@ export function handle(world: World, method: string, path: string, body: Record<
     case 'POST /api/points': {
       const rect = parseRect(body.rect);
       const limit = body.limit === undefined ? 50_000 : Math.max(0, Math.min(200_000, Math.round(num(body.limit, 'limit'))));
-      const ex = execute(world, rect, maxCells(body), limit);
+      const ex = execute(world, rect, maxCells(body), parseFilter(world, body), limit);
       const rows = ex.rows;
       const cols: Column[] = [
         { name: 'id', type: 'UInt32', values: Uint32Array.from(rows) },
@@ -125,6 +188,7 @@ export function handle(world: World, method: string, path: string, body: Record<
         { name: 'lat', type: 'Float64', values: Float64Array.from(rows, (i) => world.lat[i]!) },
         { name: 'heading', type: 'Float32', values: Float32Array.from(rows, (i) => world.heading[i]!) },
         { name: 'speed', type: 'Float32', values: Float32Array.from(rows, (i) => world.speed[i]!) },
+        ...attributeColumns(world, rows),
       ];
       return { status: 200, kind: 'arrow', body: toArrowStream(cols), stats: ex.stats, ms: elapsed() };
     }
@@ -133,10 +197,12 @@ export function handle(world: World, method: string, path: string, body: Record<
       const rect = parseRect(body.rect);
       const level = Math.max(COUNT_LEVELS[0], Math.min(COUNT_LEVELS[1], Math.round(num(body.level, 'level'))));
       const mc = maxCells(body);
+      const filter = parseFilter(world, body, false);
       const edge = approxCellEdgeDeg(level);
       // Whole-cell counts for every cell intersecting the rect: look a cell beyond the edge.
       const counts = new Map<bigint, number>();
       for (const i of candidates(world, rect, edge * 1.5)) {
+        if (!filter(i)) continue;
         const c = parentAtLevel(world.leaf[i]!, level);
         counts.set(c, (counts.get(c) ?? 0) + 1);
       }
@@ -175,7 +241,7 @@ export function handle(world: World, method: string, path: string, body: Record<
 
     case 'POST /api/plan': {
       const rect = parseRect(body.rect);
-      const ex = execute(world, rect, maxCells(body));
+      const ex = execute(world, rect, maxCells(body), parseFilter(world, body));
       const plan: Plan = {
         cells: ex.ranges.flatMap((r, range) => r.cells.map((c) => ({ token: toToken(c), level: cellLevel(c), range }))),
         ranges: ex.ranges.map((r, k) => ({
@@ -192,6 +258,7 @@ export function handle(world: World, method: string, path: string, body: Record<
     case 'POST /api/zone-counts': {
       const rect = body.rect === undefined ? null : parseRect(body.rect);
       const mc = maxCells(body);
+      const filter = parseFilter(world, body);
       const zoneOf = world.zoneIndex();
       const counts = new Map<number, number>();
       let candidatesN = 0;
@@ -199,7 +266,7 @@ export function handle(world: World, method: string, path: string, body: Record<
       for (let i = 0; i < world.n; i++) {
         const lng = world.lng[i]!;
         const lat = world.lat[i]!;
-        if (rect && !inRect(lng, lat, rect)) continue;
+        if ((rect && !inRect(lng, lat, rect)) || !filter(i)) continue;
         const cands = world.candidates(lng, lat).length;
         candidatesN += cands;
         exact += Math.min(cands, 2);
@@ -232,8 +299,10 @@ export function handle(world: World, method: string, path: string, body: Record<
       const k = Math.round(num(body.k, 'k'));
       if (k < 1 || k > 1000) throw new BadRequest('k must be in 1..1000');
       const maxD = body.max_distance_m === undefined ? Infinity : num(body.max_distance_m, 'max_distance_m');
+      const filter = parseFilter(world, body);
       const all: [number, number][] = [];
       for (let i = 0; i < world.n; i++) {
+        if (!filter(i)) continue;
         const d = haversineM(lng, lat, world.lng[i]!, world.lat[i]!);
         if (d <= maxD) all.push([d, i]);
       }
@@ -244,6 +313,7 @@ export function handle(world: World, method: string, path: string, body: Record<
         { name: 'lng', type: 'Float64', values: Float64Array.from(top, ([, i]) => world.lng[i]!) },
         { name: 'lat', type: 'Float64', values: Float64Array.from(top, ([, i]) => world.lat[i]!) },
         { name: 'distance_m', type: 'Float64', values: Float64Array.from(top, ([d]) => d) },
+        ...attributeColumns(world, top.map(([, i]) => i)),
       ];
       const stats: Stats = {
         covering_cells: 0,

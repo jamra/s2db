@@ -1,8 +1,10 @@
-// Synthetic NYC world for the mock backend: real NTA zones, N vehicles seeded inside them
-// (half around a few hotspots, half uniform), moving every tick like the real simulation.
+// Synthetic NYC world for the mock backend: real NTA zones and N objects split across fake
+// datasets (mock/datasets.ts). Objects of moving datasets (buses, vessels, aircraft) move
+// every tick and report a fresh updated_at; Citi Bike stations change their bike counts.
 import { readFileSync } from 'node:fs';
 import type { Rect, ZonesCollection } from '../src/api/types.ts';
 import { leafCellId } from '../src/s2/index.ts';
+import { MOCK_DATASETS, pickWeighted, type MockDataset, type Placement } from './datasets.ts';
 import { bboxOf, inPolygons, type BBox, type PolygonCoords } from './geo.ts';
 
 type RawFeature = {
@@ -14,6 +16,13 @@ export type Zone = { id: number; name: string; borough: string; polys: PolygonCo
 
 const GRID = 0.01; // degrees, zone lookup buckets
 const FINE = 0.0015; // degrees (~150 m), cached approximate zone lookup for movement
+
+/** Water spawn area for vessels: Upper/Lower Bay and the rivers. */
+const HARBOR: Rect = { west: -74.07, south: 40.56, east: -73.9, north: 40.8 };
+const AIRPORTS: [number, number][] = [
+  [-73.78, 40.645], // JFK
+  [-73.874, 40.776], // LaGuardia
+];
 
 const HOTSPOTS: [number, number, number][] = [
   // lng, lat, sigma (deg)
@@ -36,6 +45,14 @@ export class World {
   readonly heading: Float32Array;
   readonly speed: Float32Array;
   readonly leaf: BigUint64Array;
+  /** Index into `datasets` per object (the `dataset` column holds `datasets[k].id`). */
+  readonly ds: Uint16Array;
+  readonly kind: string[];
+  readonly route: string[];
+  readonly updatedAt: Uint32Array;
+  readonly attr1: Float32Array;
+  readonly attr2: Float32Array;
+  readonly datasets: MockDataset[];
   readonly tickMs: number;
   tick = 0;
   private zoneOf: Int32Array;
@@ -44,7 +61,7 @@ export class World {
   private rand: () => number;
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(opts: { zonesPath: string; objects: number; tickMs?: number; seed?: number }) {
+  constructor(opts: { zonesPath: string; objects: number; tickMs?: number; seed?: number; datasets?: MockDataset[] }) {
     let s = (opts.seed ?? 12345) >>> 0;
     this.rand = () => {
       s = (s + 0x6d2b79f5) >>> 0;
@@ -89,38 +106,72 @@ export class World {
 
     this.n = opts.objects;
     this.tickMs = opts.tickMs ?? 1000;
+    this.datasets = opts.datasets ?? MOCK_DATASETS;
     this.lng = new Float64Array(this.n);
     this.lat = new Float64Array(this.n);
     this.heading = new Float32Array(this.n);
     this.speed = new Float32Array(this.n);
     this.leaf = new BigUint64Array(this.n);
     this.zoneOf = new Int32Array(this.n);
-    for (let i = 0; i < this.n; i++) {
-      const [lng, lat] = this.spawn(i % 2 === 0);
-      this.lng[i] = lng;
-      this.lat[i] = lat;
-      this.heading[i] = this.rand() * 360;
-      this.speed[i] = this.rand() * 20;
-      this.leaf[i] = leafCellId(lat, lng);
-      this.zoneOf[i] = this.zoneAt(lng, lat);
-    }
+    this.ds = new Uint16Array(this.n);
+    this.kind = new Array<string>(this.n);
+    this.route = new Array<string>(this.n);
+    this.updatedAt = new Uint32Array(this.n);
+    this.attr1 = new Float32Array(this.n);
+    this.attr2 = new Float32Array(this.n);
+    const now = Math.floor(Date.now() / 1000);
+    // Objects are split by share; rounding leftovers go to the last dataset.
+    const totalShare = this.datasets.reduce((a, d) => a + d.share, 0);
+    let i = 0;
+    this.datasets.forEach((d, k) => {
+      const end = k === this.datasets.length - 1 ? this.n : Math.min(this.n, i + Math.round((this.n * d.share) / totalShare));
+      for (; i < end; i++) {
+        const kind = pickWeighted(d.kinds, this.rand);
+        const [lng, lat] = this.spawn(d.place, i, kind);
+        this.lng[i] = lng;
+        this.lat[i] = lat;
+        const moving = d.speed[1] > 0 && kind !== 'anchored' && kind !== 'moored';
+        this.heading[i] = moving ? this.rand() * 360 : 0;
+        this.speed[i] = moving ? d.speed[0] + this.rand() * (d.speed[1] - d.speed[0]) : 0;
+        if (kind === 'on_ground') this.speed[i] = Math.min(this.speed[i]!, 8);
+        this.leaf[i] = leafCellId(lat, lng);
+        this.zoneOf[i] = this.zoneAt(lng, lat);
+        this.ds[i] = k;
+        this.kind[i] = kind;
+        this.route[i] = d.route(this.rand, i);
+        const [a1, a2] = d.attr(this.rand, kind);
+        this.attr1[i] = a1;
+        this.attr2[i] = a2;
+        this.updatedAt[i] = d.ttl_s === null ? Math.floor((d.epoch ?? now) - this.rand() * d.ageS) : now - Math.floor(this.rand() * 30);
+      }
+    });
   }
 
   private gaussian(): number {
     return Math.sqrt(-2 * Math.log(this.rand() || 1e-12)) * Math.cos(2 * Math.PI * this.rand());
   }
 
-  private spawn(hotspot: boolean): [number, number] {
+  private spawn(place: Placement, i: number, kind: string): [number, number] {
     const b = this.bounds;
+    const uniform = (r: Rect): [number, number] => [r.west + this.rand() * (r.east - r.west), r.south + this.rand() * (r.north - r.south)];
     for (;;) {
       let lng: number, lat: number;
-      if (hotspot) {
+      if (place === 'air') {
+        if (kind !== 'on_ground') return uniform(b);
+        const [ax, ay] = AIRPORTS[i % AIRPORTS.length]!;
+        return [ax + this.gaussian() * 0.006, ay + this.gaussian() * 0.004];
+      }
+      if (place === 'water') {
+        [lng, lat] = uniform(HARBOR);
+        if (this.zoneAt(lng, lat) < 0) return [lng, lat];
+        continue;
+      }
+      if (place === 'hotspot' && i % 2 === 0) {
         const [hx, hy, sg] = HOTSPOTS[Math.floor(this.rand() * HOTSPOTS.length)]!;
         lng = hx + this.gaussian() * sg * 1.3;
         lat = hy + this.gaussian() * sg;
       } else {
-        lng = b.west + this.rand() * (b.east - b.west);
-        lat = b.south + this.rand() * (b.north - b.south);
+        [lng, lat] = uniform(b);
       }
       if (this.zoneAt(lng, lat) >= 0) return [lng, lat];
     }
@@ -162,19 +213,34 @@ export class World {
   }
 
   /**
-   * Move every object by speed·dt along its heading (heading random-walks). Like the real
-   * simulation it bounces off the data bounds; the mock additionally turns objects around
-   * when a move would leave every zone, so traffic stays on land.
+   * Move every object of a moving dataset by speed·dt along its heading (heading
+   * random-walks). Like the real simulation it bounces off the data bounds; the mock also
+   * turns objects around when a move would take a bus off land or a vessel onto it.
+   * Moving objects report a fresh updated_at; a few Citi Bike stations change counts.
    */
   step(dtS: number): void {
     const b = this.bounds;
     const mPerDegLat = 111_320;
+    const now = Math.floor(Date.now() / 1000);
     for (let i = 0; i < this.n; i++) {
-      let h = this.heading[i]! + (this.rand() - 0.5) * 30;
-      const d = this.speed[i]! * dtS;
+      const d = this.datasets[this.ds[i]!]!;
+      if (d.name === 'citibike' && this.kind[i] === 'station' && this.rand() < 0.05) {
+        const total = this.attr1[i]! + this.attr2[i]!;
+        const bikes = Math.max(0, Math.min(total, this.attr1[i]! + Math.round((this.rand() - 0.5) * 4)));
+        this.attr1[i] = bikes;
+        this.attr2[i] = total - bikes;
+        this.updatedAt[i] = now;
+      }
+      if (this.speed[i] === 0) {
+        // Anchored vessels and parked aircraft keep reporting; stations only when counts change.
+        if (d.ttl_s !== null && d.name !== 'citibike') this.updatedAt[i] = now;
+        continue;
+      }
+      let h = this.heading[i]! + (this.rand() - 0.5) * d.turn;
+      const dist = this.speed[i]! * dtS;
       const rad = (h * Math.PI) / 180;
-      let lat = this.lat[i]! + (Math.cos(rad) * d) / mPerDegLat;
-      let lng = this.lng[i]! + (Math.sin(rad) * d) / (mPerDegLat * Math.cos((lat * Math.PI) / 180));
+      let lat = this.lat[i]! + (Math.cos(rad) * dist) / mPerDegLat;
+      let lng = this.lng[i]! + (Math.sin(rad) * dist) / (mPerDegLat * Math.cos((lat * Math.PI) / 180));
       if (lat < b.south || lat > b.north) {
         h = 180 - h;
         lat = Math.max(b.south, Math.min(b.north, lat));
@@ -184,8 +250,9 @@ export class World {
         lng = Math.max(b.west, Math.min(b.east, lng));
       }
       const zone = this.zoneAtApprox(lng, lat);
-      if (zone < 0) {
-        // would leave land: stay put and turn around
+      const blocked = d.place === 'water' ? zone >= 0 : d.place !== 'air' && zone < 0;
+      this.updatedAt[i] = now;
+      if (blocked) {
         this.heading[i] = (((h + 180) % 360) + 360) % 360;
         continue;
       }

@@ -5,11 +5,12 @@ import type { _Tileset2DProps } from '@deck.gl/geo-layers';
 type RefinementStrategyFunction = Extract<NonNullable<_Tileset2DProps['refinementStrategy']>, (...args: never[]) => void>;
 import { GeoJsonLayer, LineLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { Feature, Geometry, Polygon } from 'geojson';
-import type { PointsBatch, Rect, ZoneProperties } from '../api/types';
+import type { DatasetInfo, KnnBatch, ObjectAttributes, PointsBatch, Rect, ZoneProperties } from '../api/types';
+import { datasetTitle, relativeTime } from '../datasets';
 import type { AppState } from '../state';
 import { keepContentRefinement } from '../tiles/refinement';
 import type { DensityTile, PointsTile, TileData } from '../tiles/loader';
-import { BLUE_RAMP, CATEGORICAL, KNN_COLOR, ORANGE_RAMP, POINT_COLOR, logScale, rampColor, type RGBA } from './palette';
+import { BLUE_RAMP, CATEGORICAL, KNN_COLOR, ORANGE_RAMP, POINT_COLOR, cssColor, logScale, rampColor, type RGBA } from './palette';
 
 export type GeoModule = typeof GeoLayers;
 
@@ -42,27 +43,36 @@ export class DensityScale {
   }
 }
 
-type PointAttributes = { positions: Float64Array; tickTargets: Float64Array };
-const pointAttrCache = new WeakMap<PointsBatch, PointAttributes>();
+type PointAttributes = { positions: Float64Array; tickTargets: Float64Array; fill: Uint8Array; tick: Uint8Array };
+const pointAttrCache = new WeakMap<PointsBatch, { colors: ReadonlyMap<number, RGBA>; attrs: PointAttributes }>();
 
-/** Interleaved positions straight from the Arrow lng/lat columns, plus heading-tick endpoints. */
-export function pointAttributes(b: PointsBatch, tickMeters = 30): PointAttributes {
-  let a = pointAttrCache.get(b);
-  if (a) return a;
+/**
+ * Interleaved positions straight from the Arrow lng/lat columns, heading-tick endpoints
+ * (zero length for objects that are not moving), and per-point RGBA from the dataset colours.
+ */
+export function pointAttributes(b: PointsBatch, colors: ReadonlyMap<number, RGBA>, tickMeters = 30): PointAttributes {
+  const hit = pointAttrCache.get(b);
+  if (hit && hit.colors === colors) return hit.attrs;
   const positions = new Float64Array(b.length * 2);
   const tickTargets = new Float64Array(b.length * 2);
+  const fill = new Uint8Array(b.length * 4);
+  const tick = new Uint8Array(b.length * 4);
   for (let i = 0; i < b.length; i++) {
     const lng = b.lng[i]!;
     const lat = b.lat[i]!;
+    const len = b.speed[i]! > 0 ? tickMeters : 0;
     const rad = (b.heading[i]! * Math.PI) / 180;
     positions[2 * i] = lng;
     positions[2 * i + 1] = lat;
-    tickTargets[2 * i] = lng + (Math.sin(rad) * tickMeters) / (111_320 * Math.cos((lat * Math.PI) / 180));
-    tickTargets[2 * i + 1] = lat + (Math.cos(rad) * tickMeters) / 111_320;
+    tickTargets[2 * i] = lng + (Math.sin(rad) * len) / (111_320 * Math.cos((lat * Math.PI) / 180));
+    tickTargets[2 * i + 1] = lat + (Math.cos(rad) * len) / 111_320;
+    const c = colors.get(b.dataset[i]!) ?? POINT_COLOR;
+    fill.set(c, 4 * i);
+    tick.set([c[0], c[1], c[2], 170], 4 * i);
   }
-  a = { positions, tickTargets };
-  pointAttrCache.set(b, a);
-  return a;
+  const attrs = { positions, tickTargets, fill, tick };
+  pointAttrCache.set(b, { colors, attrs });
+  return attrs;
 }
 
 /**
@@ -77,7 +87,10 @@ export type LayerContext = {
   geo: GeoModule;
   state: AppState;
   getTileData: (tile: { index: { x: number; y: number; z: number }; signal?: AbortSignal }) => Promise<TileData>;
-  tileVersion: number;
+  /** Changes whenever tiles must be refetched (data version of a shown part, filters). */
+  tileQueryKey: string;
+  /** Point colour per dataset id. */
+  colors: ReadonlyMap<number, RGBA>;
   densityScale: DensityScale;
   /** Bumped whenever DensityScale grows, to recolour already-loaded tiles. */
   scaleVersion: number;
@@ -103,21 +116,26 @@ function densitySubLayer(ctx: LayerContext, id: string, data: DensityTile): Laye
   });
 }
 
-function pointsSubLayers(id: string, data: PointsTile): Layer[] {
+function pointsSubLayers(ctx: LayerContext, id: string, data: PointsTile): Layer[] {
   const b = data.points;
-  const { positions, tickTargets } = pointAttributes(b);
+  const { positions, tickTargets, fill, tick } = pointAttributes(b, ctx.colors);
   return [
     new LineLayer({
       id: `${id}-heading`,
-      data: { length: b.length, attributes: { getSourcePosition: { value: positions, size: 2 }, getTargetPosition: { value: tickTargets, size: 2 } } },
-      getColor: [...POINT_COLOR.slice(0, 3), 160] as RGBA,
+      data: {
+        length: b.length,
+        attributes: {
+          getSourcePosition: { value: positions, size: 2 },
+          getTargetPosition: { value: tickTargets, size: 2 },
+          getColor: { value: tick, size: 4, normalized: true },
+        },
+      },
       getWidth: 1.5,
       widthUnits: 'pixels',
     }),
     new ScatterplotLayer({
       id,
-      data: { length: b.length, attributes: { getPosition: { value: positions, size: 2 } } },
-      getFillColor: POINT_COLOR,
+      data: { length: b.length, attributes: { getPosition: { value: positions, size: 2 }, getFillColor: { value: fill, size: 4, normalized: true } } },
       getLineColor: [252, 252, 251, 255],
       stroked: true,
       lineWidthMinPixels: 1,
@@ -142,7 +160,7 @@ function tileLayer(ctx: LayerContext): Layer | null {
     tileSize: 256,
     maxRequests: 64, // TileLoader batches tiles itself; let them all through in one frame
     refinementStrategy: keepContentRefinement as RefinementStrategyFunction,
-    updateTriggers: { getTileData: [ctx.tileVersion, ctx.state.maxCells], renderSubLayers: [ctx.scaleVersion, density, points] },
+    updateTriggers: { getTileData: [ctx.tileQueryKey, ctx.state.maxCells], renderSubLayers: [ctx.scaleVersion, density, points, ctx.colors] },
     onTileLoad: (tile) => {
       if (tile.content) ctx.onTileLoaded(tile.content);
     },
@@ -151,7 +169,7 @@ function tileLayer(ctx: LayerContext): Layer | null {
       const data = props.data as TileData | null;
       if (!data) return null;
       if (data.kind === 'density') return density ? densitySubLayer(ctx, `${props.id}-density`, data) : null;
-      return points ? pointsSubLayers(`${props.id}-points`, data) : null;
+      return points ? pointsSubLayers(ctx, `${props.id}-points`, data) : null;
     },
   });
 }
@@ -206,6 +224,7 @@ function knnLayers(ctx: LayerContext): Layer[] {
     position: [result.lng[i]!, result.lat[i]!] as [number, number],
     distance: result.distance_m[i]!,
     rank: i + 1,
+    index: i,
   }));
   return [
     new LineLayer<(typeof rows)[number]>({
@@ -221,13 +240,14 @@ function knnLayers(ctx: LayerContext): Layer[] {
       id: 'knn-neighbours',
       data: rows,
       getPosition: (d) => d.position,
-      getFillColor: KNN_COLOR,
+      getFillColor: (d) => ctx.colors.get(result.dataset[d.index]!) ?? KNN_COLOR,
       getLineColor: [252, 252, 251, 255],
       stroked: true,
       lineWidthMinPixels: 2,
       getRadius: 6,
       radiusUnits: 'pixels',
       pickable: true,
+      updateTriggers: { getFillColor: [ctx.colors] },
     }),
     new ScatterplotLayer({
       id: 'knn-origin',
@@ -248,14 +268,37 @@ export function buildLayers(ctx: LayerContext): Layer[] {
 }
 
 const fmt = (n: number) => n.toLocaleString('en-US');
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const row = (k: string, v: string) => `<div><span class="tt-k">${k}</span> ${v}</div>`;
+
+/** Tooltip rows for one object of a points or kNN batch: dataset, kind, label, updated_at, attrs. */
+export function objectTooltipRows(
+  b: ObjectAttributes & { speed?: Float32Array; heading?: Float32Array },
+  i: number,
+  datasets: readonly DatasetInfo[] | null,
+  nowMs = Date.now(),
+  colors?: ReadonlyMap<number, RGBA>,
+): string {
+  const ds = datasets?.find((d) => d.id === b.dataset[i]);
+  const c = colors?.get(b.dataset[i]!);
+  const swatch = c ? `<span class="tt-swatch" style="background: ${cssColor(c)}"></span>` : '';
+  const out = [row('Dataset', swatch + esc(ds ? datasetTitle(ds) : `#${b.dataset[i]}`))];
+  if (b.kind[i]) out.push(row('Kind', esc(b.kind[i]!)));
+  if (b.route[i]) out.push(row('Route / label', esc(b.route[i]!)));
+  const ts = b.updated_at[i]!;
+  if (ts > 0) out.push(row('Updated', `${relativeTime(ts, nowMs)} <span class="tt-k">(${new Date(ts * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC)</span>`));
+  const attrs = ds?.attrs ?? ['', ''];
+  if (attrs[0]) out.push(row(esc(attrs[0]), fmt(b.attr1[i]!)));
+  if (attrs[1]) out.push(row(esc(attrs[1]), fmt(b.attr2[i]!)));
+  if (b.speed && b.speed[i]! > 0) out.push(row('Speed / heading', `${b.speed[i]!.toFixed(1)} m/s · ${b.heading![i]!.toFixed(0)}°`));
+  return out.join('');
+}
 
 /** Tooltip text for hovered objects, or null. */
-export function tooltip(info: PickingInfo, state: AppState): { html: string } | null {
+export function tooltip(info: PickingInfo, state: AppState, colors?: ReadonlyMap<number, RGBA>): { html: string } | null {
   const { layer, object, index } = info;
   if (!layer) return null;
   const id = layer.id;
-  const row = (k: string, v: string) => `<div><span class="tt-k">${k}</span> ${v}</div>`;
-  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   if (id === 'zones' && object) {
     const p = (object as Feature<Polygon, ZoneProperties>).properties;
     const count = state.zoneCounts?.byZone.get(p.zone_id) ?? 0;
@@ -269,8 +312,11 @@ export function tooltip(info: PickingInfo, state: AppState): { html: string } | 
     };
   }
   if (id === 'knn-neighbours' && object) {
-    const d = object as { id: number; distance: number; rank: number };
-    return { html: `<b>#${d.rank} nearest</b>${row('Object', String(d.id))}${row('Distance', `${d.distance.toFixed(1)} m`)}` };
+    const d = object as { id: number; distance: number; rank: number; index: number };
+    const r = state.knn?.result as KnnBatch;
+    return {
+      html: `<b>#${d.rank} nearest · object ${d.id}</b>${row('Distance', `${d.distance.toFixed(1)} m`)}${objectTooltipRows(r, d.index, state.datasets, Date.now(), colors)}`,
+    };
   }
   // Tile sublayers bubble up as the TileLayer; the tile's content says what was picked.
   const content = (info as PickingInfo & { tile?: { content?: TileData | null } }).tile?.content;
@@ -281,9 +327,7 @@ export function tooltip(info: PickingInfo, state: AppState): { html: string } | 
   if (id === 'live-tiles' && content?.kind === 'points' && index >= 0 && info.sourceLayer?.id.endsWith('-points')) {
     const b = content.points;
     if (index >= b.length) return null;
-    return {
-      html: `<b>Object ${b.id[index]}</b>${row('Heading', `${b.heading[index]!.toFixed(0)}°`)}${row('Speed', `${b.speed[index]!.toFixed(1)} m/s`)}`,
-    };
+    return { html: `<b>Object ${b.id[index]}</b>${objectTooltipRows(b, index, state.datasets, Date.now(), colors)}` };
   }
   return null;
 }

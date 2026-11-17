@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { S2dbClient } from '../api/client';
-import type { AggregateBatch, PointsBatch, Rect, WithStats } from '../api/types';
+import type { AggregateBatch, Filter, PointsBatch, Rect, WithStats } from '../api/types';
 import { cellIdFromLatLng, toToken } from '../s2';
 import { lngLatToTile, mapZoomToTileZ, tileToRect, unionRect, viewportRect, zoomToLevel } from './geometry';
-import { TileLoader, shouldFetchPoints, tileKey } from './loader';
+import { TileLoader, concatRows, shouldFetchPoints, tileKey, type TileQuery } from './loader';
 import { LruCache } from './lru';
 import { RefreshClock } from './refresh';
 import { keepContentRefinement, type RefinableTile } from './refinement';
@@ -111,17 +111,20 @@ describe('RefreshClock', () => {
 
 // --- TileLoader against a fake client -------------------------------------------------
 
-type Pt = { lng: number; lat: number };
+type Pt = { lng: number; lat: number; dataset?: string; kind?: string };
 
 function fakeClient(points: Pt[]) {
-  const calls: { endpoint: string; rect: Rect; level?: number }[] = [];
+  const calls: { endpoint: string; rect: Rect; level?: number; filter: Filter }[] = [];
   const inRect = (p: Pt, r: Rect) => p.lng >= r.west && p.lng <= r.east && p.lat >= r.south && p.lat <= r.north;
+  const ds = (p: Pt) => p.dataset ?? 'a';
+  const matches = (p: Pt, f: Filter) => (!f.datasets || f.datasets.includes(ds(p))) && (!f.kinds || f.kinds.includes(p.kind ?? ''));
   const client: Pick<S2dbClient, 'aggregate' | 'points'> = {
     async aggregate(req): Promise<WithStats<AggregateBatch>> {
-      calls.push({ endpoint: 'aggregate', rect: req.rect, level: req.level });
+      const { rect, level, max_cells: _, ...filter } = req;
+      calls.push({ endpoint: 'aggregate', rect, level, filter });
       const counts = new Map<string, number>();
       for (const p of points) {
-        if (!inRect(p, req.rect)) continue;
+        if (!inRect(p, req.rect) || !matches(p, filter)) continue;
         const t = toToken(cellIdFromLatLng(p.lat, p.lng, req.level));
         counts.set(t, (counts.get(t) ?? 0) + 1);
       }
@@ -138,8 +141,9 @@ function fakeClient(points: Pt[]) {
       };
     },
     async points(req): Promise<WithStats<PointsBatch>> {
-      calls.push({ endpoint: 'points', rect: req.rect });
-      const sel = points.filter((p) => inRect(p, req.rect));
+      const { rect, limit: _l, max_cells: _m, ...filter } = req;
+      calls.push({ endpoint: 'points', rect, filter });
+      const sel = points.filter((p) => inRect(p, req.rect) && matches(p, filter));
       const n = sel.length;
       return {
         data: {
@@ -149,6 +153,12 @@ function fakeClient(points: Pt[]) {
           lat: Float64Array.from(sel.map((p) => p.lat)),
           heading: new Float32Array(n),
           speed: new Float32Array(n),
+          dataset: Uint16Array.from(sel, (p) => (ds(p) === 'a' ? 1 : 2)),
+          kind: sel.map((p) => p.kind ?? ''),
+          route: sel.map(() => ''),
+          updated_at: new Uint32Array(n),
+          attr1: new Float32Array(n),
+          attr2: new Float32Array(n),
         },
         stats: null,
         serverMs: null,
@@ -167,7 +177,7 @@ function scatter(rect: Rect, n: number): Pt[] {
 }
 
 describe('TileLoader', () => {
-  const q = { maxCells: 16, version: 0 };
+  const q: TileQuery = { maxCells: 16, parts: [{ key: 'L0', groups: [{}] }] };
   const countLevels = () => [2, 16] as const;
 
   it('batches neighbouring tiles into one aggregate request and splits cells by centre', async () => {
@@ -218,11 +228,67 @@ describe('TileLoader', () => {
     await loader.load(t, q);
     await loader.load(t, q);
     expect(calls).toHaveLength(1);
-    await loader.load(t, { ...q, version: 1 });
+    const v1: TileQuery = { ...q, parts: [{ key: 'L1', groups: [{}] }] };
+    await loader.load(t, v1);
     expect(calls).toHaveLength(2);
-    await loader.load(t, { ...q, maxCells: 32, version: 1 });
+    await loader.load(t, { ...v1, maxCells: 32 });
     expect(calls).toHaveLength(3);
-    expect(tileKey(t, q)).toBe('10/301/385@v0:mc16');
+    expect(tileKey(t, q)).toBe('10/301/385:mc16|L0');
+  });
+
+  it('refetches only the live part when the clock ticks; static stays cached', async () => {
+    const t = { z: 10, x: 301, y: 385 };
+    const r = tileToRect(t);
+    const [dx, dy] = [(r.east - r.west) / 4, (r.north - r.south) / 4];
+    // Inner half of the tile, so no cell centre falls in a neighbouring tile.
+    const area = { west: r.west + dx, east: r.east - dx, south: r.south + dy, north: r.north - dy };
+    const pts = [...scatter(area, 50).map((p) => ({ ...p, dataset: 'a' })), ...scatter(area, 30).map((p) => ({ ...p, dataset: 'b' }))];
+    const { client, calls } = fakeClient(pts);
+    const loader = new TileLoader(client, { countLevels });
+    const query = (live: number): TileQuery => ({
+      maxCells: 16,
+      parts: [
+        { key: `L${live}`, datasets: ['a'], groups: [{ datasets: ['a'] }] },
+        { key: 'S0', datasets: ['b'], groups: [{ datasets: ['b'] }] },
+      ],
+    });
+    const first = await loader.load(t, query(0));
+    expect(first.total).toBe(80); // both parts summed into one tile
+    expect(calls.map((c) => c.filter.datasets)).toEqual([['a'], ['b']]);
+    calls.length = 0;
+    await loader.load(t, query(1));
+    expect(calls.map((c) => [c.endpoint, c.filter.datasets])).toEqual([['aggregate', ['a']]]);
+  });
+
+  it('passes the datasets filter to aggregate and one points request per filter group', async () => {
+    const t = { z: 13, x: 2413, y: 3078 };
+    const area = tileToRect(t);
+    const pts = [
+      ...scatter(area, 40).map((p, i) => ({ ...p, dataset: 'a', kind: i % 2 ? 'x' : 'y' })),
+      ...scatter(area, 20).map((p) => ({ ...p, dataset: 'b' })),
+    ];
+    const { client, calls } = fakeClient(pts);
+    const loader = new TileLoader(client, { countLevels });
+    const res = await loader.load(t, {
+      maxCells: 16,
+      parts: [{ key: 'S0', datasets: ['a', 'b'], groups: [{ datasets: ['b'] }, { datasets: ['a'], kinds: ['x'] }] }],
+    });
+    expect(calls.map((c) => [c.endpoint, c.filter])).toEqual([
+      ['aggregate', { datasets: ['a', 'b'] }],
+      ['points', { datasets: ['b'] }],
+      ['points', { datasets: ['a'], kinds: ['x'] }],
+    ]);
+    expect(res.kind).toBe('points');
+    expect(res.kind === 'points' && res.points.length).toBe(40); // 20 of b + 20 of a with kind x
+    expect(res.kind === 'points' && Array.from(new Set(res.points.dataset)).sort()).toEqual([1, 2]);
+  });
+
+  it('shows an empty tile without requests when no dataset is selected', async () => {
+    const { client, calls } = fakeClient(scatter(tileToRect({ z: 10, x: 301, y: 385 }), 10));
+    const loader = new TileLoader(client, { countLevels });
+    const res = await loader.load({ z: 13, x: 2413, y: 3078 }, { maxCells: 16, parts: [] });
+    expect(res).toMatchObject({ kind: 'density', total: 0 });
+    expect(calls).toHaveLength(0);
   });
 
   it('does not batch across aligned blocks', async () => {
@@ -285,5 +351,31 @@ describe('keepContentRefinement', () => {
     const stray = tile({ content: 'other zoom' });
     keepContentRefinement([parent, a, loading, stray]);
     expect([parent.isVisible, a.isVisible, loading.isVisible, stray.isVisible]).toEqual([false, true, false, false]);
+  });
+});
+
+describe('concatRows', () => {
+  it('concatenates every column', () => {
+    const mk = (id: number, kind: string): PointsBatch => ({
+      length: 1,
+      id: Uint32Array.of(id),
+      lng: Float64Array.of(id),
+      lat: Float64Array.of(-id),
+      heading: Float32Array.of(1),
+      speed: Float32Array.of(2),
+      dataset: Uint16Array.of(id),
+      kind: [kind],
+      route: ['r'],
+      updated_at: Uint32Array.of(100 + id),
+      attr1: Float32Array.of(id / 2),
+      attr2: Float32Array.of(0),
+    });
+    const b = concatRows([mk(1, 'x'), mk(2, 'y')]);
+    expect(b.length).toBe(2);
+    expect(Array.from(b.id)).toEqual([1, 2]);
+    expect(Array.from(b.dataset)).toEqual([1, 2]);
+    expect(b.kind).toEqual(['x', 'y']);
+    expect(Array.from(b.updated_at)).toEqual([101, 102]);
+    expect(Array.from(b.attr1)).toEqual([0.5, 1]);
   });
 });

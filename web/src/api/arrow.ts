@@ -1,7 +1,7 @@
 import { tableFromIPC, Type, type DataType, type Table } from 'apache-arrow';
 
 /** Expected Arrow column types, as named in CONTRACT.md. */
-export type ColumnType = 'UInt8' | 'UInt32' | 'Float32' | 'Float64' | 'Utf8';
+export type ColumnType = 'UInt8' | 'UInt16' | 'UInt32' | 'Float32' | 'Float64' | 'Utf8';
 
 export type Schema = Record<string, ColumnType>;
 
@@ -50,6 +50,8 @@ export function validateSchema(endpoint: string, table: Table, expected: Schema)
 
 type ArrayFor<T extends ColumnType> = T extends 'UInt8'
   ? Uint8Array
+  : T extends 'UInt16'
+    ? Uint16Array
   : T extends 'UInt32'
     ? Uint32Array
     : T extends 'Float32'
@@ -62,6 +64,7 @@ export type Decoded<S extends Schema> = { length: number } & { [K in keyof S]: A
 
 const ctors = {
   UInt8: Uint8Array,
+  UInt16: Uint16Array,
   UInt32: Uint32Array,
   Float32: Float32Array,
   Float64: Float64Array,
@@ -93,7 +96,16 @@ export function decodeArrow<S extends Schema>(endpoint: string, bytes: Uint8Arra
   return out as Decoded<S>;
 }
 
-export const POINTS_SCHEMA = { id: 'UInt32', lng: 'Float64', lat: 'Float64', heading: 'Float32', speed: 'Float32' } as const;
+const OBJECT_ATTRS = {
+  dataset: 'UInt16',
+  kind: 'Utf8',
+  route: 'Utf8',
+  updated_at: 'UInt32',
+  attr1: 'Float32',
+  attr2: 'Float32',
+} as const;
+
+export const POINTS_SCHEMA = { id: 'UInt32', lng: 'Float64', lat: 'Float64', heading: 'Float32', speed: 'Float32', ...OBJECT_ATTRS } as const;
 export const AGGREGATE_SCHEMA = { token: 'Utf8', level: 'UInt8', count: 'UInt32' } as const;
 export const ZONE_COUNTS_SCHEMA = { zone_id: 'UInt32', count: 'UInt32' } as const;
-export const KNN_SCHEMA = { id: 'UInt32', lng: 'Float64', lat: 'Float64', distance_m: 'Float64' } as const;
+export const KNN_SCHEMA = { id: 'UInt32', lng: 'Float64', lat: 'Float64', distance_m: 'Float64', ...OBJECT_ATTRS } as const;

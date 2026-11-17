@@ -9,9 +9,21 @@ import { ApiError, S2dbClient } from './api/client';
 import { FALLBACK_STYLE, INFO_POLL_MS, INITIAL_VIEW, STYLE_URL, VIEWPORT_DEBOUNCE_MS } from './config';
 import { installDeckTransformShim } from './map/maplibre-compat';
 import { DensityScale, buildLayers, tooltip, type GeoModule } from './layers';
-import { initialState, zoneCountsFrom } from './state';
+import {
+  allGroups,
+  colorsById,
+  planFilter,
+  queryParts,
+  setFlag,
+  setKindShown,
+  staticSignature,
+  syncSelection,
+  type QueryPart,
+} from './datasets';
+import type { RGBA } from './layers/palette';
+import { initialState, mergeNearest, zoneCountsFrom } from './state';
 import { mapZoomToTileZ, viewportRect, zoomToLevel } from './tiles/geometry';
-import { TileLoader, type TileData } from './tiles/loader';
+import { TileLoader, type TileData, type TilePart } from './tiles/loader';
 import { RefreshClock } from './tiles/refresh';
 import { Panel } from './ui/panel';
 
@@ -24,6 +36,9 @@ const densityScale = new DensityScale();
 let scaleVersion = 0;
 let geo: GeoModule | null = null;
 let beforeId: string | undefined;
+let colors: ReadonlyMap<number, RGBA> = new Map();
+let datasetsError: string | null = null;
+let lastStaticSig = '';
 
 const countLevels = () => state.info?.count_levels ?? ([2, 16] as const);
 const loader = new TileLoader(client, { countLevels });
@@ -47,7 +62,43 @@ async function resolveStyle(): Promise<string | typeof FALLBACK_STYLE> {
   return FALLBACK_STYLE;
 }
 
+/** The current dataset selection as independently refreshed parts (live / static). */
+function currentParts(): QueryPart[] {
+  return queryParts(state.datasets, state.selection);
+}
+
+const hasLive = (parts: QueryPart[]) => parts.some((p) => p.live);
+
+/** Tile query parts: live parts are keyed by the refresh clock, static ones by staticVersion. */
+function tileParts(parts: QueryPart[]): TilePart[] {
+  return parts.map((p) => ({
+    key: `${p.live ? `L${clock.version}` : `S${state.staticVersion}`}:${JSON.stringify(p.groups)}`,
+    datasets: p.datasets,
+    groups: p.groups,
+  }));
+}
+
+/** Re-run everything that depends on the dataset selection. */
+function selectionChanged(): void {
+  lastStaticSig = staticSignature(state.datasets);
+  scheduleViewportQueries(0);
+  if (state.knn) void runKnn(state.knn.origin);
+  scheduleRender();
+}
+
 const panel = new Panel(document.getElementById('app')!, state, {
+  onDataset: (name, on) => {
+    state.selection.enabled.set(name, on);
+    selectionChanged();
+  },
+  onKind: (name, kind, shown) => {
+    setKindShown(state.selection, name, kind, shown);
+    selectionChanged();
+  },
+  onFlag: (name, flag, on) => {
+    setFlag(state.selection, name, flag, on);
+    selectionChanged();
+  },
   onToggle: (layer, on) => {
     state.toggles[layer] = on;
     if (layer === 'zones' && on) void ensureZones();
@@ -95,7 +146,7 @@ map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-ri
 const overlay = new MapboxOverlay({
   interleaved: true,
   layers: [],
-  getTooltip: (info) => tooltip(info, state),
+  getTooltip: (info) => tooltip(info, state, colors),
 });
 map.addControl(overlay);
 
@@ -117,8 +168,10 @@ function currentDensityLevel(): number {
 }
 
 function render(): void {
-  if (!map) return void panel.update(state, { densityMax: null });
+  if (!map) return void panel.update(state, { densityMax: null, datasetsError });
   if (geo) {
+    const parts = tileParts(currentParts());
+    const query = { maxCells: state.maxCells, parts };
     overlay.setProps({
       layers: buildLayers({
         geo,
@@ -127,8 +180,9 @@ function render(): void {
         // (including on abort), which would blank a tile mid live-refresh and expose coarse
         // ancestors. Batched requests are shared and keep running anyway, and deck discards
         // results for superseded loads itself.
-        getTileData: ({ index }) => loader.load(index, { maxCells: state.maxCells, version: clock.version }),
-        tileVersion: clock.version,
+        getTileData: ({ index }) => loader.load(index, query),
+        tileQueryKey: parts.map((p) => p.key).join('|'),
+        colors,
         densityScale,
         scaleVersion,
         onTileLoaded: (data: TileData) => {
@@ -144,7 +198,7 @@ function render(): void {
       }),
     });
   }
-  panel.update(state, { densityMax: state.toggles.density ? densityScale.observedMax(currentDensityLevel()) : null });
+  panel.update(state, { densityMax: state.toggles.density ? densityScale.observedMax(currentDensityLevel()) : null, datasetsError });
 }
 
 // --- data -------------------------------------------------------------------------
@@ -157,6 +211,27 @@ async function pollInfo(): Promise<void> {
     if (first) scheduleViewportQueries(0);
   } catch (err) {
     reportError(err);
+  }
+  scheduleRender();
+}
+
+async function pollDatasets(): Promise<void> {
+  try {
+    const list = await client.datasets();
+    const first = state.datasets === null;
+    const namesChanged = first || list.map((d) => `${d.id}:${d.name}`).join() !== state.datasets!.map((d) => `${d.id}:${d.name}`).join();
+    state.datasets = list;
+    datasetsError = null;
+    const added = syncSelection(state.selection, list);
+    if (namesChanged) colors = colorsById(list);
+    const staticChanged = staticSignature(list) !== lastStaticSig;
+    // A static dataset gained or lost rows: its cached tiles and query results are stale.
+    if (staticChanged && !first) state.staticVersion++;
+    if (first || added || staticChanged) selectionChanged();
+  } catch (err) {
+    // A server without /api/datasets still serves every view, unfiltered.
+    datasetsError = err instanceof ApiError && err.status === 404 ? 'This server has no /api/datasets (contract v1): showing all objects.' : null;
+    if (!datasetsError) reportError(err);
   }
   scheduleRender();
 }
@@ -191,15 +266,20 @@ async function runViewportQueries(): Promise<void> {
   viewportAbort = ac;
   const b = map.getBounds();
   const rect = viewportRect(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
+  const parts = currentParts();
   const jobs: Promise<void>[] = [
-    client.plan({ rect, max_cells: state.maxCells }, ac.signal).then((plan) => {
+    // Nothing shown: plan an empty dataset list, so the covering still displays.
+    client.plan({ rect, max_cells: state.maxCells, ...(planFilter(parts) ?? { datasets: [] }) }, ac.signal).then((plan) => {
       state.plan = plan;
     }),
   ];
   if (state.toggles.zones) {
     jobs.push(
-      client.zoneCounts({ rect, max_cells: state.maxCells }, ac.signal).then(({ data, stats }) => {
-        state.zoneCounts = zoneCountsFrom(data, stats);
+      Promise.all(allGroups(parts).map((f) => client.zoneCounts({ rect, max_cells: state.maxCells, ...f }, ac.signal))).then((res) => {
+        state.zoneCounts = zoneCountsFrom(
+          res.map((r) => r.data),
+          res[0]?.stats ?? null,
+        );
       }),
     );
   }
@@ -214,8 +294,13 @@ async function runViewportQueries(): Promise<void> {
 
 async function runKnn(origin: [number, number]): Promise<void> {
   try {
-    const { data, stats } = await client.knn({ lng: origin[0], lat: origin[1], k: state.k });
-    state.knn = { origin, result: data, stats };
+    const groups = allGroups(currentParts());
+    const res = await Promise.all(groups.map((f) => client.knn({ lng: origin[0], lat: origin[1], k: state.k, ...f })));
+    const result = mergeNearest(
+      res.map((r) => r.data),
+      state.k,
+    );
+    state.knn = { origin, result, stats: res[0]?.stats ?? null };
   } catch (err) {
     reportError(err);
   }
@@ -239,14 +324,20 @@ map.on('style.load', () => {
 });
 
 clock.onChange(() => {
-  scheduleRender(); // TileLayer reloads every tile (old content stays until replaced)
+  // Only live datasets follow the clock; with none shown, nothing needs refetching.
+  if (!hasLive(currentParts())) return;
+  scheduleRender(); // TileLayer reloads live parts (old content stays until replaced)
   scheduleViewportQueries(0);
   if (state.knn) void runKnn(state.knn.origin);
 });
 clock.setLive(state.live);
 
 void pollInfo();
-setInterval(() => void pollInfo(), INFO_POLL_MS);
+void pollDatasets();
+setInterval(() => {
+  void pollInfo();
+  void pollDatasets();
+}, INFO_POLL_MS);
 
 // deck.gl geo-layers (TileLayer, S2Layer) is the largest dependency; load it after the map.
 import('@deck.gl/geo-layers')
@@ -257,4 +348,4 @@ import('@deck.gl/geo-layers')
   .catch(reportError);
 
 // Expose for debugging and browser checks.
-Object.assign(window, { s2db: { map, state, loader, clock } });
+Object.assign(window, { s2db: { map, state, loader, clock, overlay } });

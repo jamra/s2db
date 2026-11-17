@@ -20,10 +20,11 @@ npm run typecheck && npm test
 | `src/api/` | Typed client for every endpoint. Arrow streams are decoded into typed arrays and checked against the contract schema (`SchemaError` names every bad column); `X-Query-Stats` and `Server-Timing` are parsed. `ApiError.unreachable` covers network failures and the dev proxy's bare 5xx. |
 | `src/tiles/` | Pure, unit-tested tile logic: z/x/y → rect, zoom → S2 level, points-vs-density, batching loader, LRU cache, live refresh clock, TileLayer refinement strategy. |
 | `src/layers/` | deck.gl layers: density (S2Layer), points (binary ScatterplotLayer + heading ticks), zones choropleth, plan, kNN; tooltips; palettes. |
-| `src/ui/` | Side panel: layer toggles, `max_cells` slider, live toggle, kNN `k`, plan stats, server info, error banner, legends. |
+| `src/datasets.ts` | Dataset selection (pure, unit-tested): toggles and kind sub-filters, the per-dataset colour map, and how a selection becomes API filters (`queryParts`). |
+| `src/ui/` | Side panel: dataset list (from `/api/datasets`), layer toggles, `max_cells` slider, live toggle, kNN `k`, plan stats, server info, error banner, legends. |
 | `src/s2/` | Small S2 port: lat/lng → cell id → token and token → centre, tested against the `s2-geometry` reference. |
 | `src/map/` | MapLibre 6 ↔ deck.gl 9.4 compatibility shim (see below). |
-| `mock/` | Dev-only mock backend (Vite plugin, `--mode mock`): real NTA zones, simulated vehicles, Arrow IPC built with `tableToIPC(…, 'stream')`, stats headers. |
+| `mock/` | Dev-only mock backend (Vite plugin, `--mode mock`): real NTA zones, seven fake datasets (`mock/datasets.ts`: Citi Bike, buses, vessels, aircraft, 311, collisions, taxi) with the v2 columns and filters, Arrow IPC built with `tableToIPC(…, 'stream')`, stats headers. |
 | `test/` | Contract tests: the real client against the mock over HTTP. |
 
 ## Tile logic
@@ -37,10 +38,23 @@ npm run typecheck && npm test
   tile blocks into one aggregate request over the union rect (and one points request for the
   sparse tiles), then split per tile: S2 cells by their centre, so a cell straddling two tiles
   is drawn once; points by position.
-- **Cache**: LRU keyed by `z/x/y@v<version>:mc<max_cells>`.
-- **Live**: a refresh clock bumps the data version every 2 s while live mode is on; TileLayer
-  reloads every tile and keeps drawing the old content until the new one arrives. Plan, zone
-  counts and kNN refresh on the same clock.
+- **Cache**: LRU keyed by `z/x/y:mc<max_cells>|<part keys>`, plus per-part caches of each
+  tile's cells and points.
+- **Datasets**: the panel lists `/api/datasets` (nothing is hard-coded). The selection is split
+  into a *live* and a *static* part. `/api/aggregate` gets each part's `datasets`. Points,
+  zone counts and kNN get one request per filter group, because the API applies `kinds` and
+  `min_attr1` to every dataset in a request: datasets with an active kind sub-filter (Citi
+  Bike "has bikes", collision severity, aircraft on ground) get their own group. Results are
+  concatenated (points), summed (zone counts) or merged by distance (kNN). Density counts
+  whole datasets, since the API keeps counts per dataset only.
+- **Colours**: fixed categorical slots (the 8-colour palette in `layers/palette.ts`),
+  preferred per known dataset name, otherwise free slots in id order, then a neutral grey.
+  The panel swatches are the legend.
+- **Live**: a refresh clock bumps the live part's version every 2 s while live mode is on.
+  TileLayer reloads, refetching only the live part (static cells and points come from cache),
+  and keeps drawing the old content until the new one arrives. Plan, zone counts and kNN
+  refresh on the same clock, but only while a live dataset is shown. Static datasets reload
+  only when `/api/datasets` (polled every 2 s) reports a changed count or last update.
 
 ## Known workarounds
 

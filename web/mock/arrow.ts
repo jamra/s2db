@@ -6,6 +6,7 @@ import {
   Schema,
   Struct,
   Table,
+  Uint16,
   Uint32,
   Uint8,
   Utf8,
@@ -17,6 +18,7 @@ import {
 
 export type Column =
   | { name: string; type: 'UInt8'; values: Uint8Array }
+  | { name: string; type: 'UInt16'; values: Uint16Array }
   | { name: string; type: 'UInt32'; values: Uint32Array }
   | { name: string; type: 'Float32'; values: Float32Array }
   | { name: string; type: 'Float64'; values: Float64Array }
@@ -26,6 +28,8 @@ function columnData(c: Column): Data<DataType> {
   switch (c.type) {
     case 'UInt8':
       return makeData({ type: new Uint8(), length: c.values.length, nullCount: 0, data: c.values });
+    case 'UInt16':
+      return makeData({ type: new Uint16(), length: c.values.length, nullCount: 0, data: c.values });
     case 'UInt32':
       return makeData({ type: new Uint32(), length: c.values.length, nullCount: 0, data: c.values });
     case 'Float32':
