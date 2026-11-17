@@ -18,6 +18,7 @@
 //! environment only; never log or print them (use [`FeedContext::secret`]).
 
 pub mod example;
+pub mod mta_bus;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -37,7 +38,10 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Every feeder compiled into the server. Each source adds one line here.
 pub fn registry() -> Vec<Box<dyn Feeder>> {
-    vec![Box::new(example::Example::default())]
+    vec![
+        Box::new(example::Example::default()),
+        Box::new(mta_bus::MtaBus::default()),
+    ]
 }
 
 /// The dataset a feeder or loader writes, and its default metadata.

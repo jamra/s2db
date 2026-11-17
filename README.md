@@ -34,6 +34,13 @@ Every object belongs to a dataset (see `CONTRACT.md`, *Objects and datasets*).
   `--feed-ttl name=secs,...`, `--feed-interval name=secs,...` (env `S2DB_FEED_TTL`,
   `S2DB_FEED_INTERVAL`). Keys are read from the environment only, and are redacted from logged
   errors. `--feeds example` runs a demo feeder.
+- **`mta_bus`** (live NYC buses, [MTA Bus Time GTFS-RT](https://bustime.mta.info/wiki/Developers/GTFSRt)):
+  set `MTA_BUSTIME_API_KEY` (free key from <https://register.developer.obanyc.com/>). Polls
+  vehicle positions every 30 s (Bus Time's minimum; `--feed-interval mta_bus=N`), TTL 180 s, and
+  backs off exponentially (up to 10 min) while the feed fails. Each bus is keyed by its vehicle id;
+  `heading` is the reported bearing, `speed` is 0 (Bus Time sends none), `kind` comes from the route
+  id and `attr1` flags bunched buses. The protobuf messages are hand-written `prost` structs, so the
+  build needs no `protoc`. `--feeds mta_bus --fresh` runs it alone.
 - **Bulk loaders** (`crates/server/src/loaders/`): `s2db-server load --list`, then
   `s2db-server load <source> [--server http://127.0.0.1:8080 | --db ./db] [--limit N]
   [--batch-size N] [--replace] [--opt key=value ...]`. Batches go through `/api/ingest` of a
