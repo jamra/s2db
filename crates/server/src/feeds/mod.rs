@@ -17,6 +17,7 @@
 //! redacting key values from logged errors. Keys are read from the
 //! environment only; never log or print them (use [`FeedContext::secret`]).
 
+pub mod citibike;
 pub mod example;
 
 use std::collections::HashMap;
@@ -37,7 +38,10 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Every feeder compiled into the server. Each source adds one line here.
 pub fn registry() -> Vec<Box<dyn Feeder>> {
-    vec![Box::new(example::Example::default())]
+    vec![
+        Box::new(example::Example::default()),
+        Box::new(citibike::Citibike::default()),
+    ]
 }
 
 /// The dataset a feeder or loader writes, and its default metadata.

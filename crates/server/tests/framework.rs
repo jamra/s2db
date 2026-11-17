@@ -133,7 +133,9 @@ async fn feed_selection_errors_and_defaults() {
     };
     assert!(feeds::start(engine.clone(), feeds::registry(), &bad_ttl).is_err());
     // `all` only starts default-enabled feeders (the example is not one).
-    let all = feeds::start(engine.clone(), feeds::registry(), &FeedConfig::default()).unwrap();
+    // Not the whole registry: real sources would reach the network.
+    let only_example: Vec<Box<dyn Feeder>> = vec![Box::new(feeds::example::Example::default())];
+    let all = feeds::start(engine.clone(), only_example, &FeedConfig::default()).unwrap();
     assert!(all.names().is_empty());
     all.stop().await;
 }
