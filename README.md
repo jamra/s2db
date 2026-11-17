@@ -61,7 +61,11 @@ curl -s localhost:8080/api/knn -H 'content-type: application/json' -d '{"lng":-7
 ```
 
 Errors back off exponentially (up to 10 min). Stations that leave the feed are deleted; the
-24 h TTL only matters when the feeder is not running.
+24 h TTL only matters when the feeder is not running. Flags: `--feeds citibike` (run only this
+source), `--feed-interval citibike=N` (any value other than 60 replaces the feed's own `ttl`),
+`--feed-ttl citibike=N`. Each poll is two requests (`station_status` ~1.1 MB, `free_bike_status`
+~0.1 KB); `gbfs.json` and `station_information` (~0.8 MB) are refetched hourly. The default
+cadence is the feed's own published `ttl`.
 
 ### Backend notes
 
