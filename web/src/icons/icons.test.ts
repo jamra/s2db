@@ -73,6 +73,14 @@ describe('kind → variant', () => {
     expect(aircraftVariant('airborne', 'N407NY', 60)).toBe('air_light');
     expect(aircraftVariant('on_ground', 'JBU1', 8)).toBe('air_narrow');
     expect(variantFor('aircraft', 'airborne', 'N350TC', 300, 0, 15)).toBe('air_heli');
+    // Category names in kind (the feeder's planned follow-up); `unknown` falls back.
+    expect(aircraftVariant('heavy', 'DAL1')).toBe('air_wide');
+    expect(aircraftVariant('high_vortex', '')).toBe('air_narrow');
+    expect(aircraftVariant('ground_vehicle', '')).toBe('air_ground');
+    expect(aircraftVariant('unknown', 'RPA1')).toBe('air_regional');
+    // Unknown category: slow is a helicopter only when clearly airborne (taxiing jets are not).
+    expect(aircraftVariant('unknown', 'JBU1', 12, 0)).toBe('air_narrow');
+    expect(aircraftVariant('unknown', 'N44', 20, 300)).toBe('air_heli');
   });
 
   it('Citi Bike: station fill in eighths, never rounding "some" to empty or full; offline and e-bikes', () => {

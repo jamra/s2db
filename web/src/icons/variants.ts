@@ -168,15 +168,22 @@ export function aircraftCategoryVariant(category: string): VehicleVariant | null
     '17': 'air_ground', // surface service vehicle
   };
   const byCode: Record<string, string> = { A1: '2', A2: '3', A3: '4', A4: '5', A5: '6', A6: '7', A7: '8', B1: '9', B4: '12', B6: '14', C1: '16', C2: '17' };
+  // Category names as the aircraft feeder writes them into `kind` (and a few synonyms).
   const byWord: Record<string, VehicleVariant> = {
     LIGHT: 'air_light',
     SMALL: 'air_regional',
     REGIONAL: 'air_regional',
     LARGE: 'air_narrow',
+    HIGH_VORTEX: 'air_narrow',
+    HIGH_PERFORMANCE: 'air_narrow',
     HEAVY: 'air_wide',
     ROTORCRAFT: 'air_heli',
     HELICOPTER: 'air_heli',
     TURBOPROP: 'air_turboprop',
+    GLIDER: 'air_light',
+    LIGHTER_THAN_AIR: 'air_light',
+    UAV: 'air_light',
+    GROUND_VEHICLE: 'air_ground',
   };
   return byNum[c] ?? byNum[byCode[c] ?? ''] ?? byWord[c] ?? null;
 }
@@ -197,18 +204,20 @@ export function airlineOf(callsign: string): string | null {
 export const HOVER_MAX_MS = 26;
 
 /**
- * aircraft (kind = airborne / on_ground, route = callsign): silhouette from the emitter
- * category when the feed has one (in `kind`, e.g. "airborne:8"), else a guess: anything
- * airborne slower than ~50 kt is a helicopter; registrations (N-numbers) are general
- * aviation, regional and long-haul operators get their typical type, other airlines a
- * narrowbody.
+ * aircraft (kind = airborne / on_ground today, or the emitter category name such as
+ * `heavy` / `rotorcraft` / `unknown` once the feeder adds it; route = callsign; attr1 =
+ * altitude in metres): silhouette from the category when there is one, else a guess:
+ * anything clearly airborne slower than ~50 kt is a helicopter; registrations (N-numbers)
+ * are general aviation, regional and long-haul operators get their typical type, other
+ * airlines a narrowbody.
  */
-export function aircraftVariant(kind: string, callsign: string, speed = 0): VehicleVariant {
+export function aircraftVariant(kind: string, callsign: string, speed = 0, altitude = 0): VehicleVariant {
   for (const part of kind.split(/[:/|,]/)) {
     const v = aircraftCategoryVariant(part);
     if (v) return v;
   }
-  if (kind !== 'on_ground' && speed > 0 && speed < HOVER_MAX_MS) return 'air_heli';
+  const airborne = kind === 'airborne' || (kind !== 'on_ground' && altitude > 50);
+  if (airborne && speed > 0 && speed < HOVER_MAX_MS) return 'air_heli';
   const cs = callsign.trim().toUpperCase();
   const airline = airlineOf(cs);
   if (!airline) return cs ? 'air_light' : 'air_narrow';
@@ -245,7 +254,7 @@ export function variantFor(dataset: string, kind: string, route: string, attr1: 
       return shipVariant(kind, route);
     case 'aircraft':
     case 'opensky':
-      return aircraftVariant(kind, route, speed);
+      return aircraftVariant(kind, route, speed, attr1);
     case 'citibike':
       return citibikeVariant(kind, attr1, attr2);
     case 'taxi':
