@@ -87,28 +87,28 @@ function harbor(): SceneObject[] {
 }
 
 function airports(): SceneObject[] {
-  // kind = emitter category: like most real aircraft these report none ('unknown'); attr2 = on ground.
-  const ac = (lng: number, lat: number, heading: number, speed: number, state: 'airborne' | 'on_ground', route: string, alt = 0, loopM = 4000): SceneObject => ({
-    dataset: 'aircraft', lng, lat, heading, speed, loopM, kind: 'unknown', route, attr1: alt, attr2: state === 'on_ground' ? 1 : 0,
+  // kind = ADS-B emitter category (`unknown` when the transponder sends none, as most do); attr2 = 1 on the ground.
+  const ac = (lng: number, lat: number, heading: number, speed: number, state: 'airborne' | 'on_ground', kind: string, route: string, alt = 0, loopM = 4000): SceneObject => ({
+    dataset: 'aircraft', lng, lat, heading, speed, loopM, kind, route, attr1: alt, attr2: state === 'on_ground' ? 1 : 0,
   });
   return [
     // LaGuardia: arrivals on runway 22, departures off 13, a regional jet taxiing, gates.
-    ac(-73.8583, 40.7905, 224, 70, 'airborne', 'JBU1234', 250),
-    ac(-73.8752, 40.7792, 134, 0, 'on_ground', 'DAL2187'),
-    ac(-73.8722, 40.7752, 314, 8, 'on_ground', 'RPA4521', 0, 600),
-    ac(-73.8705, 40.7735, 45, 0, 'on_ground', 'AAL1180'),
-    ac(-73.8775, 40.7710, 225, 0, 'on_ground', 'UAL611'),
-    ac(-73.8648, 40.7718, 180, 0, 'on_ground', 'SWA2318'),
-    ac(-73.8820, 40.7745, 0, 0, 'on_ground', 'N172SP'),
+    ac(-73.8583, 40.7905, 224, 70, 'airborne', 'large', 'JBU1234', 250),
+    ac(-73.8752, 40.7792, 134, 0, 'on_ground', 'large', 'DAL2187'),
+    ac(-73.8722, 40.7752, 314, 8, 'on_ground', 'small', 'RPA4521', 0, 600),
+    ac(-73.8705, 40.7735, 45, 0, 'on_ground', 'large', 'AAL1180'),
+    ac(-73.8775, 40.7710, 225, 0, 'on_ground', 'unknown', 'UAL611'),
+    ac(-73.8648, 40.7718, 180, 0, 'on_ground', 'unknown', 'SWA2318'),
+    ac(-73.8820, 40.7745, 0, 0, 'on_ground', 'light', 'N172SP'),
     // JFK: a heavy on final for 31R, gates at Terminals 7/8, a Spirit A320.
-    ac(-73.7605, 40.6255, 314, 75, 'airborne', 'BAW117', 300),
-    ac(-73.7895, 40.6465, 90, 0, 'on_ground', 'BAW178'),
-    ac(-73.7860, 40.6475, 270, 0, 'on_ground', 'AAL100'),
-    ac(-73.7835, 40.6450, 0, 6, 'on_ground', 'NKS1408', 0, 500),
+    ac(-73.7605, 40.6255, 314, 75, 'airborne', 'heavy', 'BAW117', 300),
+    ac(-73.7895, 40.6465, 90, 0, 'on_ground', 'heavy', 'BAW178'),
+    ac(-73.7860, 40.6475, 270, 0, 'on_ground', 'heavy', 'AAL100'),
+    ac(-73.7835, 40.6450, 0, 6, 'on_ground', 'large', 'NKS1408', 0, 500),
     // Helicopters: Downtown Manhattan Heliport tours.
-    // (Slow and airborne: drawn as helicopters even without an emitter category.)
-    ac(-74.0118, 40.6992, 200, 18, 'airborne', 'N407NY', 150, 2500),
-    ac(-74.0085, 40.7004, 205, 12, 'airborne', 'N350TC', 60, 900),
+    // (Category rotorcraft; slow and airborne would draw them as helicopters even without one.)
+    ac(-74.0118, 40.6992, 200, 18, 'airborne', 'rotorcraft', 'N407NY', 150, 2500),
+    ac(-74.0085, 40.7004, 205, 12, 'airborne', 'rotorcraft', 'N350TC', 60, 900),
   ];
 }
 
