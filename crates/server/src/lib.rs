@@ -1,6 +1,9 @@
 //! HTTP API for s2db (see CONTRACT.md).
 
 pub mod arrow;
+pub mod feeds;
+pub mod ingest;
+pub mod loaders;
 pub mod sim;
 
 use std::path::{Path, PathBuf};
@@ -9,7 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::Bytes;
-use axum::extract::{FromRequest, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, Path as UrlPath, Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -23,7 +26,8 @@ use tower_http::services::{ServeDir, ServeFile};
 
 use s2db_engine::zones::{zones_fingerprint, ZoneCoverOptions};
 use s2db_engine::{
-    Engine, EngineOptions, Point, Rect, Stats, ZoneSet, COUNT_LEVEL_MAX, COUNT_LEVEL_MIN, KEY_LEVEL,
+    DatasetUpdate, Engine, EngineOptions, FilterNames, Point, Rect, Stats, ZoneSet,
+    COUNT_LEVEL_MAX, COUNT_LEVEL_MIN, KEY_LEVEL,
 };
 
 pub use sim::SimStatus;
@@ -31,6 +35,10 @@ pub use sim::SimStatus;
 const DEFAULT_LIMIT: usize = 50_000;
 const MAX_LIMIT: usize = 200_000;
 const ARROW_STREAM: &str = "application/vnd.apache.arrow.stream";
+/// `/api/ingest` bodies can hold 100k rows (~15 MB of JSON).
+const INGEST_BODY_LIMIT: usize = 64 << 20;
+/// Dataset the simulator writes.
+pub const SIM_DATASET: &str = "sim";
 /// Used for `/api/info` bounds when no zones are loaded.
 const NYC_BOUNDS: Rect = Rect {
     west: -74.26,
@@ -51,20 +59,23 @@ pub struct AppState {
 /// Startup settings shared by the binary and tests.
 pub struct Config {
     pub db: PathBuf,
-    pub keep: bool,
-    pub objects: u32,
+    /// Wipe the database before opening.
+    pub fresh: bool,
+    /// Simulated vehicles to seed into dataset `sim` (0 = none).
+    pub sim_objects: u32,
     pub tick_ms: u64,
     pub zones: Option<PathBuf>,
 }
 
-/// Opens the engine, loads and covers zones, and seeds (or reloads) vehicles.
+/// Opens the engine, loads and covers zones, and re-seeds the simulator's
+/// dataset (emptied on every start; other datasets are kept).
 /// Returns the state and the vehicles for the simulation.
 pub fn bootstrap(cfg: &Config) -> anyhow::Result<(AppState, Vec<Point>)> {
     let engine = Engine::open(
         &cfg.db,
         EngineOptions {
-            fresh: !cfg.keep,
-            disable_wal: !cfg.keep,
+            fresh: cfg.fresh,
+            disable_wal: false,
         },
     )?;
 
@@ -75,17 +86,10 @@ pub fn bootstrap(cfg: &Config) -> anyhow::Result<(AppState, Vec<Point>)> {
     let bounds = zones.bounds().unwrap_or(NYC_BOUNDS);
     let zones_geojson = Arc::new(zones_feature_collection(&zones));
 
-    let vehicles = if cfg.keep && !engine.is_empty() {
-        let v = engine.all_points()?;
-        tracing::info!("kept {} existing objects", v.len());
-        v
-    } else {
-        let started = Instant::now();
-        let v = sim::seed(&zones, bounds, cfg.objects, &mut rand::rng());
-        sim::write_all(&engine, &v)?;
-        tracing::info!("seeded {} objects in {:?}", v.len(), started.elapsed());
-        v
-    };
+    if !engine.is_empty() {
+        tracing::info!("kept {} existing objects", engine.len());
+    }
+    let vehicles = seed_sim(&engine, &zones, bounds, cfg.sim_objects)?;
     engine.set_zones(zones);
 
     let sim = Arc::new(SimStatus::default());
@@ -98,6 +102,47 @@ pub fn bootstrap(cfg: &Config) -> anyhow::Result<(AppState, Vec<Point>)> {
         sim,
     };
     Ok((state, vehicles))
+}
+
+/// Empties dataset `sim` and, if `n > 0`, seeds `n` vehicles into it.
+fn seed_sim(engine: &Engine, zones: &ZoneSet, bounds: Rect, n: u32) -> anyhow::Result<Vec<Point>> {
+    if let Some(id) = engine.dataset_id(SIM_DATASET) {
+        let removed = engine.clear_dataset(id)?;
+        if removed > 0 {
+            tracing::info!("removed {removed} vehicles of the previous simulation");
+        }
+    }
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let started = Instant::now();
+    let ds = engine.register_dataset(
+        SIM_DATASET,
+        DatasetUpdate {
+            label: Some("Simulated vehicles".into()),
+            ttl_s: Some(None),
+            attrs: Some([String::new(), String::new()]),
+        },
+    )?;
+    let kind = engine.intern_kind("vehicle")?;
+    let mut v = sim::seed(zones, bounds, n, &mut rand::rng());
+    let ext: Vec<String> = (0..n).map(|i| i.to_string()).collect();
+    let ext: Vec<&str> = ext.iter().map(String::as_str).collect();
+    let ids = engine.resolve_ids(ds, &ext)?;
+    let now = ingest::now_s();
+    for (p, id) in v.iter_mut().zip(ids) {
+        p.id = id;
+        p.dataset = ds;
+        p.kind = kind;
+        p.updated_at = now;
+    }
+    sim::write_all(engine, &v)?;
+    tracing::info!(
+        "seeded {} simulated vehicles in {:?}",
+        v.len(),
+        started.elapsed()
+    );
+    Ok(v)
 }
 
 fn load_zones(engine: &Engine, path: &Path) -> anyhow::Result<ZoneSet> {
@@ -152,6 +197,13 @@ pub fn router(state: AppState, static_dir: &Path) -> Router {
     let api = Router::new()
         .route("/health", get(|| async { Json(json!({ "ok": true })) }))
         .route("/info", get(info))
+        .route("/datasets", get(datasets))
+        .route(
+            "/ingest",
+            post(ingest_handler).layer(DefaultBodyLimit::max(INGEST_BODY_LIMIT)),
+        )
+        .route("/delete", post(delete_handler))
+        .route("/objects/{id}", get(object))
         .route("/zones", get(zones))
         .route("/points", post(points))
         .route("/aggregate", post(aggregate))
@@ -322,6 +374,7 @@ async fn info(State(s): State<AppState>) -> Json<serde_json::Value> {
         "key_level": KEY_LEVEL,
         "count_levels": [COUNT_LEVEL_MIN, COUNT_LEVEL_MAX],
         "points": s.engine.len(),
+        "datasets": s.engine.dataset_ids().len(),
         "zones": s.engine.zones().len(),
         "bounds": { "west": b.west, "south": b.south, "east": b.east, "north": b.north },
         "sim": {
@@ -346,6 +399,17 @@ struct PointsBody {
     rect: RectBody,
     limit: Option<f64>,
     max_cells: Option<f64>,
+    #[serde(flatten)]
+    filter: FilterNames,
+}
+
+fn check_filter(f: &FilterNames) -> Result<(), ApiError> {
+    match f.min_attr1 {
+        Some(m) if !m.is_finite() => {
+            Err(ApiError::bad_request("min_attr1 must be a finite number"))
+        }
+        _ => Ok(()),
+    }
 }
 
 async fn points(
@@ -354,14 +418,27 @@ async fn points(
 ) -> Result<Response, ApiError> {
     let limit = int_param(b.limit, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)?;
     let (rect, mc) = (Rect::from(b.rect), max_cells(b.max_cells)?);
-    let r = blocking(move || s.engine.points(&rect, mc, limit)).await?;
-    arrow_response(arrow::points(&r.rows), &r.stats)
+    check_filter(&b.filter)?;
+    let engine = s.engine.clone();
+    let (body, stats) = blocking(move || {
+        let filter = engine.resolve_filter(&b.filter);
+        let r = engine.points(&rect, mc, limit, &filter)?;
+        let body = engine.with_names(|kinds, routes| arrow::points(&r.rows, kinds, routes));
+        Ok((body, r.stats))
+    })
+    .await?;
+    arrow_response(body, &stats)
 }
 
 async fn plan(State(s): State<AppState>, Body(b): Body<PointsBody>) -> Result<Response, ApiError> {
     let limit = int_param(b.limit, "limit", DEFAULT_LIMIT, 1, MAX_LIMIT)?;
     let (rect, mc) = (Rect::from(b.rect), max_cells(b.max_cells)?);
-    let p = blocking(move || s.engine.plan(&rect, mc, limit)).await?;
+    check_filter(&b.filter)?;
+    let p = blocking(move || {
+        let filter = s.engine.resolve_filter(&b.filter);
+        s.engine.plan(&rect, mc, limit, &filter)
+    })
+    .await?;
     let body = json!({
         "cells": p.cells.iter().map(|c| json!({
             "token": c.cell.to_token(),
@@ -384,6 +461,8 @@ struct AggregateBody {
     rect: RectBody,
     level: f64,
     max_cells: Option<f64>,
+    #[serde(flatten)]
+    filter: FilterNames,
 }
 
 async fn aggregate(
@@ -398,7 +477,16 @@ async fn aggregate(
         COUNT_LEVEL_MAX as usize,
     )? as u8;
     let (rect, mc) = (Rect::from(b.rect), max_cells(b.max_cells)?);
-    let (rows, stats) = blocking(move || s.engine.aggregate(&rect, level, mc)).await?;
+    if b.filter.kinds.is_some() || b.filter.routes.is_some() || b.filter.min_attr1.is_some() {
+        return Err(ApiError::bad_request(
+            "aggregate filters by datasets only (counts are kept per dataset)",
+        ));
+    }
+    let (rows, stats) = blocking(move || {
+        let datasets = s.engine.resolve_filter(&b.filter).datasets;
+        s.engine.aggregate(&rect, level, mc, datasets.as_deref())
+    })
+    .await?;
     arrow_response(arrow::aggregate(&rows), &stats)
 }
 
@@ -406,6 +494,8 @@ async fn aggregate(
 struct ZoneCountsBody {
     rect: Option<RectBody>,
     max_cells: Option<f64>,
+    #[serde(flatten)]
+    filter: FilterNames,
 }
 
 async fn zone_counts(
@@ -413,7 +503,12 @@ async fn zone_counts(
     Body(b): Body<ZoneCountsBody>,
 ) -> Result<Response, ApiError> {
     let (rect, mc) = (b.rect.map(Rect::from), max_cells(b.max_cells)?);
-    let r = blocking(move || s.engine.zone_counts(rect.as_ref(), mc)).await?;
+    check_filter(&b.filter)?;
+    let r = blocking(move || {
+        let filter = s.engine.resolve_filter(&b.filter);
+        s.engine.zone_counts(rect.as_ref(), mc, &filter)
+    })
+    .await?;
     arrow_response(arrow::zone_counts(&r.counts), &r.stats)
 }
 
@@ -423,10 +518,82 @@ struct KnnBody {
     lat: f64,
     k: f64,
     max_distance_m: Option<f64>,
+    #[serde(flatten)]
+    filter: FilterNames,
 }
 
 async fn knn(State(s): State<AppState>, Body(b): Body<KnnBody>) -> Result<Response, ApiError> {
     let k = int_param(Some(b.k), "k", 1, 1, 1000)?;
-    let (rows, stats) = blocking(move || s.engine.knn(b.lng, b.lat, k, b.max_distance_m)).await?;
-    arrow_response(arrow::knn(&rows), &stats)
+    check_filter(&b.filter)?;
+    let engine = s.engine.clone();
+    let (body, stats) = blocking(move || {
+        let filter = engine.resolve_filter(&b.filter);
+        let (rows, stats) = engine.knn(b.lng, b.lat, k, b.max_distance_m, &filter)?;
+        let body = engine.with_names(|kinds, routes| arrow::knn(&rows, kinds, routes));
+        Ok((body, stats))
+    })
+    .await?;
+    arrow_response(body, &stats)
+}
+
+async fn datasets(State(s): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({ "datasets": s.engine.datasets() }))
+}
+
+async fn ingest_handler(
+    State(s): State<AppState>,
+    Body(b): Body<ingest::IngestRequest>,
+) -> Result<Response, ApiError> {
+    let reply = blocking(move || ingest::apply(&s.engine, &b)).await?;
+    Ok(Json(reply).into_response())
+}
+
+async fn delete_handler(
+    State(s): State<AppState>,
+    Body(b): Body<ingest::DeleteRequest>,
+) -> Result<Response, ApiError> {
+    let deleted = blocking(move || ingest::delete(&s.engine, &b)).await?;
+    Ok(Json(json!({ "deleted": deleted })).into_response())
+}
+
+async fn object(
+    State(s): State<AppState>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Response, ApiError> {
+    let id: u32 = id
+        .parse()
+        .map_err(|_| ApiError::bad_request("object id must be a u32"))?;
+    let engine = s.engine.clone();
+    let found = blocking(move || {
+        let Some(p) = engine.get(id)? else {
+            return Ok(None);
+        };
+        let ext = engine.external_id(id)?.map(|(_, e)| e).unwrap_or_default();
+        let dataset = engine
+            .dataset_meta(p.dataset)
+            .map(|m| m.name)
+            .unwrap_or_default();
+        Ok(Some(json!({
+            "id": p.id,
+            "dataset": dataset,
+            "ext_id": ext,
+            "lng": p.lng,
+            "lat": p.lat,
+            "heading": p.heading,
+            "speed": p.speed,
+            "kind": &*engine.kind_name(p.kind),
+            "route": &*engine.route_name(p.route),
+            "updated_at": p.updated_at,
+            "attr1": p.attr1,
+            "attr2": p.attr2,
+        })))
+    })
+    .await?;
+    match found {
+        Some(v) => Ok(Json(v).into_response()),
+        None => Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            format!("no object {id}"),
+        )),
+    }
 }

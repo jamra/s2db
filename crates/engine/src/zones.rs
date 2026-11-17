@@ -16,6 +16,7 @@ use s2::cell::Cell;
 use s2::cellid::CellID;
 
 use crate::cover::{self, KeyRange, Rect, MERGE_GAP_KEY_CELLS};
+use crate::filter::Filter;
 use crate::join::{sweep, Span};
 use crate::keys::{Point, KEY_LEVEL};
 use crate::store::{Engine, CF_ZONES};
@@ -402,8 +403,14 @@ impl Engine {
         Ok(out.iter().all(|c| !c.is_empty()).then_some(out))
     }
 
-    /// Points per zone, optionally restricted to points inside `rect`.
-    pub fn zone_counts(&self, rect: Option<&Rect>, max_cells: Option<usize>) -> Result<ZoneCounts> {
+    /// Points per zone, optionally restricted to points inside `rect`, among
+    /// points passing `filter`.
+    pub fn zone_counts(
+        &self,
+        rect: Option<&Rect>,
+        max_cells: Option<usize>,
+        filter: &Filter,
+    ) -> Result<ZoneCounts> {
         let start = Instant::now();
         let zones = self.zones();
         let mut stats = Stats::default();
@@ -415,7 +422,7 @@ impl Engine {
                 let ranges = cover::merge_ranges(&cells, cover::key_cell_gap(MERGE_GAP_KEY_CELLS));
                 let mut pts = Vec::new();
                 let c = self.scan_points(&ranges, |_, p| {
-                    if pieces.iter().any(|r| r.contains(p.lng, p.lat)) {
+                    if pieces.iter().any(|r| r.contains(p.lng, p.lat)) && filter.matches(&p) {
                         pts.push(p);
                     }
                     ControlFlow::Continue(())
@@ -435,7 +442,9 @@ impl Engine {
                 };
                 let mut pts = Vec::with_capacity(self.len() as usize);
                 let c = self.scan_points(std::slice::from_ref(&all), |_, p| {
-                    pts.push(p);
+                    if filter.matches(&p) {
+                        pts.push(p);
+                    }
                     ControlFlow::Continue(())
                 })?;
                 stats.ranges = 1;
@@ -526,8 +535,8 @@ mod tests {
                 id,
                 lng: rng.random_range(-74.03..-73.87),
                 lat: rng.random_range(40.68..40.81),
-                heading: 0.0,
-                speed: 0.0,
+                kind: (id % 3 == 0) as u16,
+                ..Point::default()
             })
             .collect();
         e.upsert_many(&pts).unwrap();
@@ -568,9 +577,11 @@ mod tests {
         };
         let want_all = oracle(&|_| true);
         let want_rect = oracle(&|p| rect.contains(p.lng, p.lat));
+        let want_kind1 = oracle(&|p| rect.contains(p.lng, p.lat) && p.kind == 1);
         e.set_zones(zones);
 
-        let all = e.zone_counts(None, None).unwrap();
+        let all_rows = Filter::default();
+        let all = e.zone_counts(None, None, &all_rows).unwrap();
         assert_eq!(all.counts, want_all);
         let stats = &all.stats;
         assert!(
@@ -578,8 +589,16 @@ mod tests {
             "interior cells skip tests"
         );
 
-        let some = e.zone_counts(Some(&rect), Some(32)).unwrap();
+        let some = e.zone_counts(Some(&rect), Some(32), &all_rows).unwrap();
         assert_eq!(some.counts, want_rect);
+        let kind1 = Filter {
+            kinds: Some(vec![1]),
+            ..Filter::default()
+        };
+        let some = e.zone_counts(Some(&rect), Some(32), &kind1).unwrap();
+        assert_eq!(some.counts, want_kind1);
+        let none = e.zone_counts(None, None, &Filter::datasets([])).unwrap();
+        assert!(none.counts.is_empty());
     }
 
     #[test]

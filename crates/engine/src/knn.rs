@@ -14,6 +14,7 @@ use s2::latlng::LatLng;
 use s2::s1::{Angle, Rad};
 
 use crate::cover::{self, MERGE_GAP_KEY_CELLS};
+use crate::filter::Filter;
 use crate::keys::{self, Point, COUNT_LEVEL_MAX, COUNT_LEVEL_MIN};
 use crate::store::{Engine, CF_COUNTS};
 use crate::{Error, Result, Stats};
@@ -60,7 +61,8 @@ impl Ord for ByDistance {
 }
 
 impl Engine {
-    /// The `k` points nearest to (lng, lat), optionally within `max_distance_m`.
+    /// The `k` points passing `filter` nearest to (lng, lat), optionally
+    /// within `max_distance_m`.
     ///
     /// Starts from a cap sized by local density (from `counts`), scans its
     /// covering, and doubles the radius until the k-th distance found is
@@ -71,6 +73,7 @@ impl Engine {
         lat: f64,
         k: usize,
         max_distance_m: Option<f64>,
+        filter: &Filter,
     ) -> Result<(Vec<Neighbor>, Stats)> {
         let start = Instant::now();
         if !(-180.0..=180.0).contains(&lng) || !(-90.0..=90.0).contains(&lat) {
@@ -90,7 +93,13 @@ impl Engine {
         };
 
         let center = LatLng::from_degrees(lat, lng);
-        let mut radius = self.initial_radius(CellID::from(center), k)?.min(max_angle);
+        let datasets = match &filter.datasets {
+            Some(d) => d.clone(),
+            None => self.dataset_ids(),
+        };
+        let mut radius = self
+            .initial_radius(CellID::from(center), k, &datasets)?
+            .min(max_angle);
         let coverer = cover::coverer(cover::DEFAULT_MAX_CELLS);
         let mut stats = Stats::default();
         let mut heap: BinaryHeap<ByDistance> = BinaryHeap::with_capacity(k + 1);
@@ -104,6 +113,9 @@ impl Engine {
 
             heap.clear();
             let c = self.scan_points(&ranges, |_, p| {
+                if !filter.matches(&p) {
+                    return ControlFlow::Continue(());
+                }
                 let a = angle_between(lng, lat, p.lng, p.lat);
                 if a <= max_angle {
                     heap.push(ByDistance(Neighbor {
@@ -138,17 +150,29 @@ impl Engine {
     }
 
     /// Radius (radians) of a cap expected to hold about `k` points, from the
-    /// finest ancestor of `leaf` whose count reaches `k`.
-    fn initial_radius(&self, leaf: CellID, k: usize) -> Result<f64> {
+    /// finest ancestor of `leaf` whose count (summed over `datasets`) reaches `k`.
+    ///
+    /// Finer filters (kind, route) make this an underestimate, which only
+    /// costs extra rounds of doubling.
+    fn initial_radius(&self, leaf: CellID, k: usize, datasets: &[u16]) -> Result<f64> {
         let cf = self.cf(CF_COUNTS);
         let levels: Vec<u8> = (COUNT_LEVEL_MIN..=COUNT_LEVEL_MAX).rev().collect();
         let keys: Vec<_> = levels
             .iter()
-            .map(|&l| keys::count_key(l, leaf.parent(l as u64)))
+            .flat_map(|&l| {
+                datasets
+                    .iter()
+                    .map(move |&d| keys::count_key(d, l, leaf.parent(l as u64)))
+            })
             .collect();
         let counts = self.db.batched_multi_get_cf(&cf, keys.iter(), false);
-        for (&level, count) in levels.iter().zip(counts) {
-            let count = count?.map(|v| keys::decode_count(&v)).unwrap_or(0);
+        let mut counts = counts.into_iter();
+        for &level in &levels {
+            let mut count = 0i64;
+            for _ in datasets {
+                let v = counts.next().expect("one value per key")?;
+                count += v.map(|v| keys::decode_count(&v)).unwrap_or(0);
+            }
             if count >= k as i64 {
                 let cell = Cell::from(leaf.parent(level as u64));
                 let density = count as f64 / cell.approx_area();
@@ -189,8 +213,8 @@ mod tests {
                     id,
                     lng,
                     lat,
-                    heading: 0.0,
-                    speed: 0.0,
+                    kind: (id % 4 == 0) as u16,
+                    ..Point::default()
                 }
             })
             .collect();
@@ -207,12 +231,21 @@ mod tests {
             };
             let k = rng.random_range(1..300);
             let max_d = (trial % 3 == 0).then(|| rng.random_range(100.0..20_000.0));
-            let (got, stats) = e.knn(lng, lat, k, max_d).unwrap();
+            let filter = if trial % 5 == 1 {
+                Filter {
+                    kinds: Some(vec![1]),
+                    ..Filter::default()
+                }
+            } else {
+                Filter::default()
+            };
+            let (got, stats) = e.knn(lng, lat, k, max_d, &filter).unwrap();
 
             let mut want: Vec<(f64, u32)> = pts
                 .iter()
                 .map(|p| (angle_between(lng, lat, p.lng, p.lat) * EARTH_RADIUS_M, p.id))
                 .filter(|(d, _)| max_d.is_none_or(|m| *d <= m))
+                .filter(|(_, id)| filter.matches(&pts[*id as usize]))
                 .collect();
             want.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             want.truncate(k);
@@ -230,12 +263,14 @@ mod tests {
             id: 1,
             lng: 10.0,
             lat: 10.0,
-            heading: 0.0,
-            speed: 0.0,
+            ..Point::default()
         })
         .unwrap();
-        let (got, _) = e.knn(-170.0, -60.0, 5, None).unwrap();
+        let all = Filter::default();
+        let (got, _) = e.knn(-170.0, -60.0, 5, None, &all).unwrap();
         assert_eq!(got.len(), 1);
-        assert!(e.knn(0.0, 0.0, 0, None).is_err());
+        assert!(e.knn(0.0, 0.0, 0, None, &all).is_err());
+        let (none, _) = e.knn(10.0, 10.0, 5, None, &Filter::datasets([])).unwrap();
+        assert!(none.is_empty());
     }
 }
