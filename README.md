@@ -42,6 +42,27 @@ Every object belongs to a dataset (see `CONTRACT.md`, *Objects and datasets*).
 - **Simulator**: `--sim` seeds `--objects N` vehicles into dataset `sim` (re-seeded on every
   start) and moves them every `--tick-ms`.
 
+#### Citi Bike (`citibike`)
+
+Live feeder, on by default, no key. It reads the public GBFS feed
+(`https://gbfs.citibikenyc.com/gbfs/2.3/gbfs.json`, override with env `S2DB_CITIBIKE_GBFS`):
+`station_status` (and `free_bike_status`, for dockless e-bikes when the feed lists any; today
+it is empty) every feed `ttl` (60 s) unless `--feed-interval citibike=N` is given, and
+`station_information` hourly. About 2,500 stations. External id = `station_id`
+(`bike:<bike_id>` for dockless bikes), `route` = station name, `attr1`/`attr2` = bikes/docks
+available, `updated_at` = `last_reported` (the snapshot time when that value is a placeholder
+or more than 12 h old). `kind` is `station_offline` (not installed or not renting),
+`station_empty` (0 bikes), `station_full` (0 docks or not accepting returns),
+`station_has_bikes`, or `ebike`. Nearest bike:
+
+```sh
+curl -s localhost:8080/api/knn -H 'content-type: application/json' -d '{"lng":-73.9855,"lat":40.758,"k":3,
+  "datasets":["citibike"],"kinds":["station_has_bikes","station_full","ebike"]}'
+```
+
+Errors back off exponentially (up to 10 min). Stations that leave the feed are deleted; the
+24 h TTL only matters when the feeder is not running.
+
 ### Backend notes
 
 - Building needs clang/libclang for `librocksdb-sys` (`apt-get install -y clang libclang-dev`).

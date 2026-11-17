@@ -134,7 +134,7 @@ async fn feed_selection_errors_and_defaults() {
     assert!(feeds::start(engine.clone(), feeds::registry(), &bad_ttl).is_err());
     // `all` only starts default-enabled feeders (the example is not one).
     let all = feeds::start(engine.clone(), feeds::registry(), &FeedConfig::default()).unwrap();
-    assert!(all.names().is_empty());
+    assert!(!all.names().contains(&"example"));
     all.stop().await;
 }
 
