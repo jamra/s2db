@@ -105,13 +105,11 @@ impl Loader for Taxi {
             };
             let report = load_file(ctx, &path, &tag, rows).await?;
             tracing::info!(
-                "taxi: {}: read {} rows, kept {}, skipped {} (bad coordinates {}, bad time {})",
+                "taxi: {}: kept {} of the first {} rows (skipped {} with bad coordinates or time)",
                 path.display(),
-                report.read,
                 report.kept,
-                report.skipped(),
-                report.bad_coords,
-                report.bad_time
+                report.read,
+                report.read - report.kept,
             );
             Ok(())
         })
@@ -141,7 +139,7 @@ impl ReadReport {
 }
 
 /// Streams `path` into the context, stopping after `rows` kept rows (or the
-/// global `--limit`).
+/// global `--limit`). Returns how many file rows were consumed and kept.
 async fn load_file(
     ctx: &mut LoadContext,
     path: &Path,
@@ -157,23 +155,30 @@ async fn load_file(
             let _ = tx.blocking_send(Err(e));
         }
     });
+    // Batches are decoded ahead of the writer, so on an early stop the rows
+    // consumed are counted up to the last row pushed (its id ends in its index).
     let mut total = ReadReport::default();
-    let mut kept = 0u64;
+    let mut last_pushed = None;
     'outer: while let Some(msg) = rx.recv().await {
         let (batch, rep) = msg?;
-        total.add(ReadReport { kept: 0, ..rep });
         for row in batch {
-            if ctx.done() || rows.is_some_and(|r| kept >= r) {
+            if ctx.done() || rows.is_some_and(|r| total.kept >= r) {
+                total.read = last_pushed.map_or(0, |i| i + 1);
                 break 'outer;
             }
+            last_pushed = row
+                .id
+                .rsplit(':')
+                .next()
+                .and_then(|i| i.parse::<u64>().ok());
             ctx.push(row).await?;
-            kept += 1;
+            total.kept += 1;
         }
+        total.add(ReadReport { kept: 0, ..rep });
     }
     // Dropping the receiver makes the reader thread stop at its next batch.
     drop(rx);
     reader.await?;
-    total.kept = kept;
     Ok(total)
 }
 
@@ -546,6 +551,52 @@ async fn download(url: &str, path: &Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn context(engine: Arc<s2db_engine::Engine>, limit: Option<u64>) -> LoadContext {
+        LoadContext {
+            http: crate::feeds::http_client(),
+            sink: super::super::Sink::Engine(engine),
+            spec: Taxi.dataset(),
+            opts: Default::default(),
+            secrets: Default::default(),
+            batch_size: 64,
+            limit,
+            buf: Vec::new(),
+            pushed: 0,
+            sent_meta: false,
+            report: Default::default(),
+            started: std::time::Instant::now(),
+        }
+    }
+
+    #[tokio::test]
+    async fn early_stop_counts_consumed_rows_exactly() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine =
+            Arc::new(s2db_engine::Engine::open(dir.path().join("db"), Default::default()).unwrap());
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/taxi/yellow_tripdata_2010-01_sample.parquet");
+        // The whole file: every row is consumed.
+        let mut ctx = context(engine.clone(), None);
+        let all = load_file(&mut ctx, &path, "x", None).await.unwrap();
+        assert_eq!(all.read, 325);
+        assert_eq!(all.read - all.kept, all.skipped());
+        // Stopping early, by `rows` or by `--limit`, counts rows up to the last kept one.
+        let mut kept_ids = Vec::new();
+        read_parquet(&path, "x", |rows, _| {
+            kept_ids.extend(rows.into_iter().map(|r| r.id));
+            true
+        })
+        .unwrap();
+        let index_of = |n: usize| kept_ids[n - 1][2..].parse::<u64>().unwrap() + 1;
+        let mut ctx = context(engine.clone(), None);
+        let r = load_file(&mut ctx, &path, "x", Some(250)).await.unwrap();
+        assert_eq!((r.kept, r.read), (250, index_of(250)));
+        let mut ctx = context(engine, Some(120));
+        let r = load_file(&mut ctx, &path, "x", Some(250)).await.unwrap();
+        assert_eq!((r.kept, r.read), (120, index_of(120)));
+        assert_eq!(ctx.pushed(), 120);
+    }
 
     #[test]
     fn local_time_parsing_and_dst() {
