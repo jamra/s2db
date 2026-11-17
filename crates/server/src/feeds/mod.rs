@@ -17,6 +17,7 @@
 //! redacting key values from logged errors. Keys are read from the
 //! environment only; never log or print them (use [`FeedContext::secret`]).
 
+pub mod ais;
 pub mod citibike;
 pub mod example;
 pub mod mta_bus;
@@ -43,6 +44,7 @@ pub fn registry() -> Vec<Box<dyn Feeder>> {
         Box::new(example::Example::default()),
         Box::new(citibike::Citibike::default()),
         Box::new(mta_bus::MtaBus::default()),
+        Box::new(ais::Ais::default()),
     ]
 }
 
