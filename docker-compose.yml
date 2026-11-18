@@ -1,0 +1,19 @@
+# Self-hosting: `cp .env.example .env`, fill in any feed keys, then `docker compose up -d --build`.
+# RocksDB is single-writer, so run exactly one replica.
+services:
+  s2db:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - s2db-data:/data
+    # Add flags here, e.g. `command: ["--sim"]` for 100k simulated vehicles.
+    restart: unless-stopped
+    stop_signal: SIGINT
+    stop_grace_period: 30s
+
+volumes:
+  s2db-data:
