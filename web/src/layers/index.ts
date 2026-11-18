@@ -3,6 +3,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import type * as GeoLayers from '@deck.gl/geo-layers';
 import type { _Tileset2DProps } from '@deck.gl/geo-layers';
 type RefinementStrategyFunction = Extract<NonNullable<_Tileset2DProps['refinementStrategy']>, (...args: never[]) => void>;
+import { ClipExtension } from '@deck.gl/extensions';
 import { GeoJsonLayer, LineLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { Feature, Geometry, Polygon } from 'geojson';
 import type { DatasetInfo, KnnBatch, ObjectAttributes, PointsBatch, Rect, ZoneProperties } from '../api/types';
@@ -10,8 +11,9 @@ import { datasetTitle, relativeTime } from '../datasets';
 import type { AppState } from '../state';
 import { WebMercatorViewport } from '@deck.gl/core';
 import { coveringTiles } from '../tiles/covering';
+import { tileToRect, type TileIndex } from '../tiles/geometry';
 import { keepContentRefinement } from '../tiles/refinement';
-import type { DensityTile, PointsTile, TileData } from '../tiles/loader';
+import { splitLive, type DensityCells, type TileData } from '../tiles/loader';
 import { VARIANT_LABELS } from '../icons/variants';
 import type { IconMapping } from '../icons/atlas';
 import type { Texture } from '@luma.gl/core';
@@ -56,9 +58,10 @@ export class DensityScale {
   private max = new Map<number, number>();
 
   /** Returns true if this tile raised the max for its level (colours must be refreshed). */
-  observe(tile: DensityTile): boolean {
+  observe(tile: { level: number; density: Pick<DensityCells, 'counts'> | null }): boolean {
+    if (!tile.density) return false;
     let m = 0;
-    for (const c of tile.counts) if (c > m) m = c;
+    for (const c of tile.density.counts) if (c > m) m = c;
     if (m > (this.max.get(tile.level) ?? 0)) {
       this.max.set(tile.level, m);
       return true;
@@ -133,6 +136,8 @@ export type LayerContext = {
   colors: ReadonlyMap<number, RGBA>;
   /** Dataset name per dataset id (picks each object's picture). */
   names: ReadonlyMap<number, string>;
+  /** Ids of the live datasets (their points are drawn over every static row). */
+  liveIds: ReadonlySet<number>;
   /** Shared icon atlas; null until the GPU device exists (objects are drawn as dots until then). */
   atlas: { texture: Texture; mapping: IconMapping } | null;
   densityScale: DensityScale;
@@ -144,13 +149,17 @@ export type LayerContext = {
   beforeId?: string;
 };
 
-function densitySubLayer(ctx: LayerContext, id: string, data: DensityTile): Layer {
+const clip = new ClipExtension();
+
+function densitySubLayer(ctx: LayerContext, id: string, tile: TileIndex, level: number, data: DensityCells): Layer {
   const { geo, densityScale } = ctx;
-  const max = densityScale.maxFor(data.level);
+  const max = densityScale.maxFor(level);
   const cells = data.tokens.map((token, i) => ({ token, count: data.counts[i]! }));
+  const r = tileToRect(tile);
   return new geo.S2Layer<{ token: string; count: number }>({
     id,
     data: cells,
+    ...(data.clipped && { extensions: [clip], clipBounds: [r.west, r.south, r.east, r.north] }),
     getS2Token: (d) => d.token,
     getFillColor: (d) => rampColor(BLUE_RAMP, logScale(d.count, max), 190),
     stroked: false,
@@ -160,8 +169,7 @@ function densitySubLayer(ctx: LayerContext, id: string, data: DensityTile): Laye
   });
 }
 
-function pointsSubLayers(ctx: LayerContext, id: string, data: PointsTile): Layer[] {
-  const b = data.points;
+function pointsSubLayers(ctx: LayerContext, id: string, b: PointsBatch): Layer[] {
   const pictures = ctx.atlas ? pictureData(b, ctx.names) : null;
   const rows = pictures?.dotRows;
   const n = rows ? rows.length : b.length;
@@ -197,31 +205,47 @@ function pointsSubLayers(ctx: LayerContext, id: string, data: PointsTile): Layer
   ];
 }
 
-function tileLayer(ctx: LayerContext): Layer | null {
+/** Tile layer zoom range. Past z16 tiles reuse level-16 counts; z19 is about one street block. */
+export const TILE_MAX_ZOOM = 19;
+
+type TilePass = 'density' | 'static' | 'live';
+
+/** TileLayer id per pass; the tooltip maps a picked id back to its pass. */
+const PASS_IDS: Record<TilePass, string> = { density: 'density-tiles', static: 'static-tiles', live: 'live-tiles' };
+
+/**
+ * A tile's density, static points and live points are drawn by three TileLayers over the
+ * same (cached) tile data, so every density cell lies under every point and every live
+ * vehicle over every static row, whichever tile owns them (one TileLayer draws tile by tile).
+ */
+function tileLayer(ctx: LayerContext, what: TilePass): Layer | null {
   const { density, points } = ctx.state.toggles;
-  if (!density && !points) return null;
+  if (!(what === 'density' ? density : points)) return null;
   const { geo } = ctx;
   return new geo.TileLayer<TileData>({
-    id: 'live-tiles',
+    id: PASS_IDS[what],
     ...under(ctx),
     TilesetClass: tiltAwareTileset(geo),
     getTileData: ctx.getTileData,
     extent: ctx.extent ? [ctx.extent.west, ctx.extent.south, ctx.extent.east, ctx.extent.north] : undefined,
     minZoom: 0,
-    maxZoom: 16,
+    maxZoom: TILE_MAX_ZOOM,
     tileSize: 256,
     maxRequests: 64, // TileLoader batches tiles itself; let them all through in one frame
     refinementStrategy: keepContentRefinement as RefinementStrategyFunction,
-    updateTriggers: { getTileData: [ctx.tileQueryKey, ctx.state.maxCells], renderSubLayers: [ctx.scaleVersion, density, points, ctx.colors, ctx.names, ctx.atlas] },
+    updateTriggers: {
+      getTileData: [ctx.tileQueryKey, ctx.state.maxCells],
+      renderSubLayers: what === 'density' ? [ctx.scaleVersion] : [ctx.colors, ctx.names, ctx.liveIds, ctx.atlas],
+    },
     onTileLoad: (tile) => {
       if (tile.content) ctx.onTileLoaded(tile.content);
     },
     onTileError: ctx.onTileError,
     renderSubLayers: (props) => {
       const data = props.data as TileData | null;
-      if (!data) return null;
-      if (data.kind === 'density') return density ? densitySubLayer(ctx, `${props.id}-density`, data) : null;
-      return points ? pointsSubLayers(ctx, `${props.id}-points`, data) : null;
+      if (what === 'density') return data?.density ? densitySubLayer(ctx, `${props.id}-density`, data.tile, data.level, data.density) : null;
+      const b = data?.points && splitLive(data.points, ctx.liveIds)[what === 'live' ? 'live' : 'still'];
+      return b ? pointsSubLayers(ctx, `${props.id}-points`, b) : null;
     },
   });
 }
@@ -318,7 +342,7 @@ function knnLayers(ctx: LayerContext): Layer[] {
 }
 
 export function buildLayers(ctx: LayerContext): Layer[] {
-  return [zonesLayer(ctx), tileLayer(ctx), planLayer(ctx), ...knnLayers(ctx)].filter((l): l is Layer => l !== null);
+  return [zonesLayer(ctx), tileLayer(ctx, 'density'), tileLayer(ctx, 'static'), tileLayer(ctx, 'live'), planLayer(ctx), ...knnLayers(ctx)].filter((l): l is Layer => l !== null);
 }
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -349,7 +373,7 @@ export function objectTooltipRows(
 }
 
 /** Tooltip text for hovered objects, or null. */
-export function tooltip(info: PickingInfo, state: AppState, colors?: ReadonlyMap<number, RGBA>): { html: string } | null {
+export function tooltip(info: PickingInfo, state: AppState, colors?: ReadonlyMap<number, RGBA>, liveIds?: ReadonlySet<number>): { html: string } | null {
   const { layer, object, index } = info;
   if (!layer) return null;
   const id = layer.id;
@@ -374,13 +398,14 @@ export function tooltip(info: PickingInfo, state: AppState, colors?: ReadonlyMap
   }
   // Tile sublayers bubble up as the TileLayer; the tile's content says what was picked.
   const content = (info as PickingInfo & { tile?: { content?: TileData | null } }).tile?.content;
-  if (id === 'live-tiles' && content?.kind === 'density' && object) {
+  if (id === 'density-tiles' && content?.density && object) {
     const d = object as { token: string; count: number };
     return { html: `<b>${fmt(d.count)} objects</b>${row('Cell', `${d.token} (L${content.level})`)}` };
   }
   const sub = info.sourceLayer?.id ?? '';
-  if (id === 'live-tiles' && content?.kind === 'points' && index >= 0 && /-(points|vehicles|markers)$/.test(sub)) {
-    const b = content.points;
+  const pass = id === PASS_IDS.live ? 'live' : id === PASS_IDS.static ? 'still' : null;
+  const b = pass && content?.points && liveIds ? splitLive(content.points, liveIds)[pass] : null;
+  if (b && index >= 0 && /-(points|vehicles|markers)$/.test(sub)) {
     const pictures = cachedPictureData(b);
     const i = pictures ? pickedRow(pictures, sub, index) : sub.endsWith('-points') ? index : -1;
     if (i < 0 || i >= b.length) return null;

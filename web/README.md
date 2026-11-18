@@ -25,7 +25,7 @@ npm run typecheck && npm test
 | `src/ui/` | Side panel: dataset list (from `/api/datasets`), layer toggles, `max_cells` slider, live toggle, kNN `k`, plan stats, server info, error banner, legends. |
 | `src/s2/` | Small S2 port: lat/lng → cell id → token and token → centre, tested against the `s2-geometry` reference. |
 | `src/map/` | MapLibre 6 ↔ deck.gl 9.4 compatibility shim (see below); the map camera as a deck viewport (`camera.ts`); the extruded 3D buildings layer built from the basemap's flat `building` footprints and the light that shades it (`buildings.ts`). |
-| `mock/` | Dev-only mock backend (Vite plugin, `--mode mock`): real NTA zones, seven fake datasets (`mock/datasets.ts`: Citi Bike, buses, vessels, aircraft, 311, collisions, taxi) with the v2 columns, kinds and filters, hand-placed sample rows for street-level views (`mock/scenes.ts`: Midtown buses and cabs, Upper Bay ships, LGA/JFK aircraft, a Citi Bike cluster), Arrow IPC built with `tableToIPC(…, 'stream')`, stats headers. |
+| `mock/` | Dev-only mock backend (Vite plugin, `--mode mock`): real NTA zones, seven fake datasets (`mock/datasets.ts`: Citi Bike, buses, vessels, aircraft, 311, collisions, taxi) with the v2 columns, kinds and filters, hand-placed sample rows for street-level views (`mock/scenes.ts`: Midtown buses and cabs, Upper Bay ships, LGA/JFK aircraft, a Citi Bike cluster; `MOCK_MIDTOWN_TAXI=80000` adds a dense static taxi cluster at Times Square with Citi Bike and buses on top), Arrow IPC built with `tableToIPC(…, 'stream')`, stats headers. |
 | `test/` | Contract tests: the real client against the mock over HTTP. |
 
 ## Tile logic
@@ -41,16 +41,28 @@ npm run typecheck && npm test
   The same footprint (`footprintRect`) is the rect for plan and zone-count queries.
 - **Level**: `round(z) + 3`, plus 1 above 50° latitude, clamped to `count_levels` from
   `/api/info` (z is the 256 px tile zoom TileLayer requests).
-- **Points vs density**: every tile first gets `/api/aggregate`; if the tile's summed count is
-  ≤ 4000 and z ≥ 12 it fetches `/api/points` instead.
-- **Batching**: tiles requested within ~8 ms (a viewport's worth) are grouped by aligned 4×4
-  tile blocks into one aggregate request over the union rect (and one points request for the
-  sparse tiles), then split per tile: S2 cells by their centre, so a cell straddling two tiles
+- **Points vs density, per dataset**: every tile first gets `/api/aggregate` per part (live,
+  static). At z ≥ 12 a dataset is drawn as points when its *own* count in the tile is ≤ 4000,
+  otherwise as density, so a heavy static dataset (e.g. 1M taxi pickups) never hides sparse
+  live ones. Where a part's summed count is ≤ 4000 all its datasets are points (one aggregate,
+  no split); only tiles over that get one aggregate per dataset of the part, minus one (the
+  last is the sum minus the others). A tile can hold both: density cells for the dense
+  datasets, drawn by a TileLayer under two more drawing the points: static datasets first,
+  then live ones, so a bus or dock is never hidden under a neighbouring tile's taxis (all
+  three read the same cached tile, so no extra requests).
+- **Past z16**: TileLayer goes up to z19. Counts stop at level 16 (≈140 m cells, as large as a
+  z17 tile), so a tile's count is estimated from the share of each level-16 cell overlapping
+  it; dense datasets turn into points around z18 (Midtown taxi: ≈ 27 000 per z16 tile).
+- **Batching**: tiles requested within ~8 ms (a viewport's worth) are grouped by aligned tile
+  blocks (4×4 up to z14, then growing to 32×32 so a block stays ≈ 10 km wide and a
+  street-level viewport is one batch) into one aggregate request per part over the union rect
+  (and one points request per filter group for the sparse tiles), then split per tile: S2 cells by their centre, so a cell straddling two tiles
   is drawn once; points by position.
 - **Cache**: LRU keyed by `z/x/y:mc<max_cells>|<part keys>`, plus per-part caches of each
   tile's cells and points.
 - **Datasets**: the panel lists `/api/datasets` (nothing is hard-coded). The selection is split
-  into a *live* and a *static* part. `/api/aggregate` gets each part's `datasets`. Points,
+  into a *live* and a *static* part. `/api/aggregate` gets each part's `datasets` (or one
+  dataset, when splitting). Points,
   zone counts and kNN get one request per filter group, because the API applies `kinds` and
   `min_attr1` to every dataset in a request: datasets with an active kind sub-filter (Citi
   Bike "has bikes", collision severity, aircraft on ground) get their own group. Results are

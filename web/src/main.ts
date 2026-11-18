@@ -43,6 +43,7 @@ let geo: GeoModule | null = null;
 let beforeId: string | undefined;
 let colors: ReadonlyMap<number, RGBA> = new Map();
 let names: ReadonlyMap<number, string> = new Map();
+let liveIds: ReadonlySet<number> = new Set();
 let atlas: { texture: Texture; mapping: IconMapping } | null = null;
 let datasetsError: string | null = null;
 let lastStaticSig = '';
@@ -80,6 +81,7 @@ const hasLive = (parts: QueryPart[]) => parts.some((p) => p.live);
 function tileParts(parts: QueryPart[]): TilePart[] {
   return parts.map((p) => ({
     key: `${p.live ? `L${clock.version}` : `S${state.staticVersion}`}:${JSON.stringify(p.groups)}`,
+    live: p.live,
     datasets: p.datasets,
     groups: p.groups,
   }));
@@ -156,7 +158,7 @@ map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePi
 const overlay = new MapboxOverlay({
   interleaved: true,
   layers: [],
-  getTooltip: (info) => tooltip(info, state, colors),
+  getTooltip: (info) => tooltip(info, state, colors, liveIds),
   onDeviceInitialized: (device: Device) => {
     atlas = createAtlasTexture(device);
     scheduleRender();
@@ -220,12 +222,13 @@ function render(): void {
         tileQueryKey: parts.map((p) => p.key).join('|'),
         colors,
         names,
+        liveIds,
         atlas,
         densityScale,
         scaleVersion,
         onTileLoaded: (data: TileData) => {
           if (state.error && !state.error.unreachable) state.error = null;
-          if (data.kind === 'density' && densityScale.observe(data)) {
+          if (densityScale.observe(data)) {
             scaleVersion++;
             scheduleRender();
           }
@@ -257,13 +260,15 @@ async function pollDatasets(): Promise<void> {
   try {
     const list = await client.datasets();
     const first = state.datasets === null;
-    const namesChanged = first || list.map((d) => `${d.id}:${d.name}`).join() !== state.datasets!.map((d) => `${d.id}:${d.name}`).join();
+    const sig = (l: typeof list) => l.map((d) => `${d.id}:${d.name}:${d.live}`).join();
+    const namesChanged = first || sig(list) !== sig(state.datasets!);
     state.datasets = list;
     datasetsError = null;
     const added = syncSelection(state.selection, list);
     if (namesChanged) {
       colors = colorsById(list);
       names = new Map(list.map((d) => [d.id, d.name]));
+      liveIds = new Set(list.filter((d) => d.live).map((d) => d.id));
     }
     const staticChanged = staticSignature(list) !== lastStaticSig;
     // A static dataset gained or lost rows: its cached tiles and query results are stale.

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { Connect, Plugin } from 'vite';
 import { createMockMiddleware } from './server.ts';
-import { sampleScenes } from './scenes.ts';
+import { sampleScenes, timesSquare } from './scenes.ts';
 import { World } from './world.ts';
 
 export const ZONES_PATH = fileURLToPath(new URL('../../data/nyc_nta.geojson', import.meta.url));
@@ -18,7 +18,10 @@ export function mockApi(opts: { objects?: number } = {}): Plugin {
   }) => {
     const objects = opts.objects ?? Number(process.env.MOCK_OBJECTS ?? 50_000);
     const t0 = performance.now();
-    const world = new World({ zonesPath: ZONES_PATH, objects, scene: sampleScenes() });
+    // MOCK_MIDTOWN_TAXI=80000 adds a dense static taxi cluster at Times Square (see timesSquare).
+    const midtownTaxi = Number(process.env.MOCK_MIDTOWN_TAXI ?? 0);
+    const scene = midtownTaxi > 0 ? [...sampleScenes(), ...timesSquare(midtownTaxi)] : sampleScenes();
+    const world = new World({ zonesPath: ZONES_PATH, objects, scene });
     world.start();
     server.config.logger.info(
       `  s2db mock API: ${objects} objects in ${world.zones.length} zones (${Math.round(performance.now() - t0)} ms)`,
