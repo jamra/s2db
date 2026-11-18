@@ -19,7 +19,8 @@ describe('model per variant', () => {
     expect(MODEL_OF.bus_local).toBe(MODEL_OF.bus_sbs);
     expect(MODEL_OF.air_narrow).toBe(MODEL_OF.air_wide);
     expect(modelTint('taxi')).not.toEqual(modelTint('car'));
-    expect(modelTint('air_narrow')).toEqual([255, 255, 255]);
+    expect(modelTint('air_narrow')).toEqual(modelTint('air_wide'));
+    expect(modelTint('ship_container')).toEqual([255, 255, 255]); // models with their own colours stay untinted
   });
 
   it('scales a unit-beam, unit-length model to the true width and length', () => {

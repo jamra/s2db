@@ -46,6 +46,9 @@ const TINT: Partial<Record<VehicleVariant, RGB>> = {
   ship_ferry: [215, 232, 255],
   ship_tug: [70, 110, 160],
   ship_other: [225, 170, 80],
+  air_narrow: [200, 216, 245], // pale blue, so white jets read against the light basemap
+  air_wide: [200, 216, 245],
+  air_regional: [200, 216, 245],
   air_heli: [235, 80, 70],
 };
 
