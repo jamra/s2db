@@ -62,8 +62,8 @@ assets.
 - **Loaded once.** `loadVehicleModels()` fetches and parses each GLB once; every tile's
   `ScenegraphLayer` (one per model type present) shares the parsed glTF.
 - **Flat picture → 3D model.** A variant is drawn as a model from the zoom where its true length
-  is 1.5 × its minimum pixel size (`modelZoom`): container ships from about z12, airliners
-  from about z15.7, buses from z16.5, cabs from z16.6 in Manhattan. Below that the flat icon
+  is 1.5 × its minimum pixel size (`modelZoom`): container ships from about z13, airliners
+  from about z15.5, buses from z16.4, cabs from z17 in Manhattan. Below that the flat icon
   (held at its minimum size) is used, as before. The switch follows the zoom live (a render is
   scheduled when the set of model variants changes), and the picture data is cached per
   batch and per set.
