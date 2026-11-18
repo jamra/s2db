@@ -1,3 +1,4 @@
+import type { WebMercatorViewport } from '@deck.gl/core';
 import type { Rect } from '../api/types';
 
 export type TileIndex = { z: number; x: number; y: number };
@@ -71,7 +72,78 @@ export function viewportRect(west: number, south: number, east: number, north: n
   return { west: wrap(west), south: clampLat(south), east: wrap(east), north: clampLat(north) };
 }
 
-/** deck.gl picks tiles of `tileSize` px against 512 px Web Mercator tiles. */
+/**
+ * deck.gl picks tiles of `tileSize` px against 512 px Web Mercator tiles. Tilting does not
+ * change this for the screen centre (MapLibre keeps the camera-to-centre distance fixed), so
+ * it is the zoom of the centre pixel; nearer ground is finer and farther ground coarser
+ * (see `coveringTiles`).
+ */
 export function mapZoomToTileZ(zoom: number, tileSize = 256): number {
   return Math.round(zoom + Math.log2(512 / tileSize));
+}
+
+/** Web Mercator unit square: x east and y south, both 0..1 over the world. */
+export type UnitPoint = [x: number, y: number];
+
+export function lngLatToUnit(lng: number, lat: number): UnitPoint {
+  const rad = (Math.max(-85.0511287798, Math.min(85.0511287798, lat)) * Math.PI) / 180;
+  return [(lng + 180) / 360, (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2];
+}
+
+export function unitToLngLat([x, y]: UnitPoint): [lng: number, lat: number] {
+  return [x * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI];
+}
+
+/**
+ * How far ahead of the centre a tilted view loads data, in screen heights. Above a ~60° pitch
+ * the top of the screen reaches the horizon, whose ground distance grows without bound;
+ * everything beyond this is haze and not worth a request. Chosen to exceed the top-down
+ * half-diagonal for any window up to ~6:1, so an untilted view is never trimmed.
+ */
+export const FAR_RANGE_SCREENS = 3;
+
+const WORLD_PX = 512;
+
+/**
+ * The ground area a (possibly tilted and rotated) camera covers, as a quad in the Web
+ * Mercator unit square: top-left, top-right, bottom-right, bottom-left of the screen. The
+ * top edge is moved down from the screen top when it would lie beyond the horizon or farther
+ * than `farScreens` screen heights from the centre.
+ */
+export function groundFootprint(vp: WebMercatorViewport, farScreens = FAR_RANGE_SCREENS): [UnitPoint, UnitPoint, UnitPoint, UnitPoint] {
+  const { width, height, pitch } = vp;
+  const centre = lngLatToUnit(vp.longitude, vp.latitude);
+  const unitPx = WORLD_PX * 2 ** vp.zoom; // pixels per unit at the screen centre
+  const cap = Math.max(0.5 * Math.hypot(width, height), farScreens * height) / unitPx;
+  const ground = (x: number, y: number): UnitPoint => {
+    const [lng, lat] = vp.unproject([x, y], { targetZ: 0 }) as [number, number];
+    return lngLatToUnit(lng, lat);
+  };
+  const dist = (p: UnitPoint) => Math.hypot(p[0] - centre[0], p[1] - centre[1]);
+  const within = (y: number) => {
+    const d = dist(ground(0, y));
+    return Number.isFinite(d) && d <= cap;
+  };
+  // Rays above y_horizon never reach the ground.
+  const yHorizon = pitch > 0 ? height / 2 - (vp.altitude * height) / Math.tan((pitch * Math.PI) / 180) : -Infinity;
+  let top = Math.max(0, yHorizon);
+  if (!within(top)) {
+    let lo = top; // too far
+    let hi = height; // within
+    for (let i = 0; i < 50; i++) {
+      const mid = (lo + hi) / 2;
+      if (within(mid)) hi = mid;
+      else lo = mid;
+    }
+    top = hi;
+  }
+  return [ground(0, top), ground(width, top), ground(width, height), ground(0, height)];
+}
+
+/** Lng/lat bounding rect of `groundFootprint` (west > east marks an antimeridian crossing). */
+export function footprintRect(vp: WebMercatorViewport, farScreens = FAR_RANGE_SCREENS): Rect {
+  const lngLat = groundFootprint(vp, farScreens).map(unitToLngLat);
+  const lngs = lngLat.map((p) => p[0]);
+  const lats = lngLat.map((p) => p[1]);
+  return viewportRect(Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats));
 }

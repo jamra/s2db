@@ -25,13 +25,21 @@ npm run typecheck && npm test
 | `src/datasets.ts` | Dataset selection (pure, unit-tested): toggles and kind sub-filters, the per-dataset colour map, and how a selection becomes API filters (`queryParts`). |
 | `src/ui/` | Side panel: dataset list (from `/api/datasets`), layer toggles, `max_cells` slider, live toggle, kNN `k`, plan stats, server info, error banner, legends. |
 | `src/s2/` | Small S2 port: lat/lng → cell id → token and token → centre, tested against the `s2-geometry` reference. |
-| `src/map/` | MapLibre 6 ↔ deck.gl 9.4 compatibility shim (see below). |
+| `src/map/` | MapLibre 6 ↔ deck.gl 9.4 compatibility shim (see below); the map camera as a deck viewport (`camera.ts`); the extruded 3D buildings layer built from the basemap's flat `building` footprints and the light that shades it (`buildings.ts`). |
 | `mock/` | Dev-only mock backend (Vite plugin, `--mode mock`): real NTA zones, seven fake datasets (`mock/datasets.ts`: Citi Bike, buses, vessels, aircraft, 311, collisions, taxi) with the v2 columns, kinds and filters, hand-placed sample rows for street-level views (`mock/scenes.ts`: Midtown buses and cabs, Upper Bay ships, LGA/JFK aircraft, a Citi Bike cluster; `MOCK_MIDTOWN_TAXI=80000` adds a dense static taxi cluster at Times Square with Citi Bike and buses on top), Arrow IPC built with `tableToIPC(…, 'stream')`, stats headers. |
 | `test/` | Contract tests: the real client against the mock over HTTP. |
 
 ## Tile logic
 
 - **Rect**: standard Web Mercator inverse of the XYZ tile (`tileToRect`).
+- **Tilt**: the map tilts up to 70° (right-drag, Ctrl-drag or two-finger drag; the compass button resets).
+  deck.gl would request every tile out to the horizon at full detail, so `tiles/covering.ts`
+  picks the tiles itself: it takes the ground footprint of the tilted camera
+  (`groundFootprint`, cut off 3 screen heights ahead of the centre instead of running to the
+  horizon) and descends a quadtree choosing, for each stretch of ground, the zoom whose tiles
+  look as big on screen as a full-detail tile at the centre, i.e. one zoom coarser per doubling
+  of depth along the view axis. Untilted, that is exactly the usual tiles at the current zoom.
+  The same footprint (`footprintRect`) is the rect for plan and zone-count queries.
 - **Level**: `round(z) + 3`, plus 1 above 50° latitude, clamped to `count_levels` from
   `/api/info` (z is the 256 px tile zoom TileLayer requests).
 - **Points vs density, per dataset**: every tile first gets `/api/aggregate` per part (live,
