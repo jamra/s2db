@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import {
+  cellBounds,
+  cellCenter,
   cellIdFromLatLng,
   cellLevel,
   fromToken,
@@ -72,5 +74,22 @@ describe('s2', () => {
 
   it('rejects malformed tokens', () => {
     expect(() => fromToken('xyz')).toThrow(/invalid S2 token/);
+  });
+});
+
+describe('cellBounds', () => {
+  it('contains the point and the centre, and is about one cell across', () => {
+    const id = cellIdFromLatLng(40.758, -73.9855, 16);
+    const b = cellBounds(id);
+    const [lng, lat] = cellCenter(id);
+    for (const [x, y] of [[-73.9855, 40.758], [lng, lat]] as const) {
+      expect(x).toBeGreaterThan(b.west);
+      expect(x).toBeLessThan(b.east);
+      expect(y).toBeGreaterThan(b.south);
+      expect(y).toBeLessThan(b.north);
+    }
+    // A level-16 cell is ≈ 140 m: ~0.0013° of latitude.
+    expect(b.north - b.south).toBeGreaterThan(0.0008);
+    expect(b.north - b.south).toBeLessThan(0.002);
   });
 });

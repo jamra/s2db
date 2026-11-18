@@ -194,6 +194,31 @@ export function tokenCenter(token: string): [number, number] {
   return cellCenter(fromToken(token));
 }
 
+/** Lng/lat bounding box of the cell's four vertices (cells never cross the antimeridian at the levels used here). */
+export function cellBounds(id: bigint): { west: number; south: number; east: number; north: number } {
+  const level = cellLevel(id);
+  const [f, i, j] = faceIJ(id);
+  const size = 2 ** (MAX_LEVEL - level);
+  const i0 = Math.floor(i / size) * size;
+  const j0 = Math.floor(j / size) * size;
+  const b = { west: Infinity, south: Infinity, east: -Infinity, north: -Infinity };
+  for (const [si, sj] of [
+    [i0, j0],
+    [i0 + size, j0],
+    [i0, j0 + size],
+    [i0 + size, j0 + size],
+  ] as const) {
+    const [x, y, z] = faceUVToXYZ(f, stToUV(si / MAX_SIZE), stToUV(sj / MAX_SIZE));
+    const lat = (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI;
+    const lng = (Math.atan2(y, x) * 180) / Math.PI;
+    b.west = Math.min(b.west, lng);
+    b.east = Math.max(b.east, lng);
+    b.south = Math.min(b.south, lat);
+    b.north = Math.max(b.north, lat);
+  }
+  return b;
+}
+
 /** Rough cell edge length in degrees of latitude at a level (S2 average edge ≈ 10 000 km / 2^level). */
 export function approxCellEdgeDeg(level: number): number {
   return 90 / 2 ** level;
