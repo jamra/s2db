@@ -139,3 +139,37 @@ function citibike(): SceneObject[] {
 export function sampleScenes(): SceneObject[] {
   return [...midtown(), ...harbor(), ...airports(), ...citibike()];
 }
+
+const TIMES_SQUARE: [number, number] = [-73.9855, 40.758];
+
+/**
+ * A dense static dataset under live traffic, like the real 1M-row `taxi` load: `taxis`
+ * pickups in a Gaussian (σ ≈ 350 m) around Times Square, plus Citi Bike stations and buses
+ * on 7th Ave, Broadway and 42nd St. With 80 000 taxis the z16 tile holds ≈ 19 000 objects.
+ */
+export function timesSquare(taxis: number): SceneObject[] {
+  const out: SceneObject[] = [];
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const gauss = () => Math.sqrt(-2 * Math.log(rand() || 1e-12)) * Math.cos(2 * Math.PI * rand());
+  for (let k = 0; k < taxis; k++) {
+    const [x, y] = along(TIMES_SQUARE[0], TIMES_SQUARE[1], ST, gauss() * 350);
+    const [lng, lat] = along(x, y, AVE, gauss() * 350);
+    out.push({ dataset: 'taxi', lng, lat, heading: 0, speed: 0, kind: k % 3 ? 'cash' : 'credit', route: ['CMT', 'VTS', 'DDS'][k % 3]!, attr1: 1 + (k % 7) * 0.8, attr2: 6 + (k % 9) * 2.5 });
+  }
+  // Citi Bike stations on the side streets, metres [east, north] of Times Square.
+  const stations: [number, number, number][] = [[-35, -20, 12], [40, 30, 3], [-60, 55, 0], [20, -60, 21], [90, -10, 8], [-15, 110, 15]];
+  stations.forEach(([e, n, bikes], k) => {
+    const [x, y] = along(TIMES_SQUARE[0], TIMES_SQUARE[1], ST, e);
+    const [lng, lat] = along(x, y, AVE, n);
+    const docks = Math.max(0, 27 - bikes);
+    out.push({ dataset: 'citibike', lng, lat, heading: 0, speed: 0, kind: bikes ? 'station_has_bikes' : 'station_empty', route: `Times Sq ${k + 1}`, attr1: bikes, attr2: docks });
+  });
+  const bus = (e: number, n: number, heading: number, route: string, kind: string): SceneObject => {
+    const [x, y] = along(TIMES_SQUARE[0], TIMES_SQUARE[1], ST, e);
+    const [lng, lat] = along(x, y, AVE, n);
+    return { dataset: 'mta_bus', lng, lat, heading, speed: 2, loopM: 120, kind, route, attr1: 0 };
+  };
+  out.push(bus(-10, 50, AVE + 180, 'M7', 'local'), bus(15, -10, AVE + 180, 'M104', 'local'), bus(-60, -40, ST, 'M42', 'local'), bus(50, -45, ST + 180, 'M42', 'local'));
+  return out;
+}

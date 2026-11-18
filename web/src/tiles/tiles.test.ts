@@ -3,7 +3,7 @@ import type { S2dbClient } from '../api/client';
 import type { AggregateBatch, Filter, PointsBatch, Rect, WithStats } from '../api/types';
 import { cellIdFromLatLng, toToken } from '../s2';
 import { lngLatToTile, mapZoomToTileZ, tileToRect, unionRect, viewportRect, zoomToLevel } from './geometry';
-import { TileLoader, concatRows, shouldFetchPoints, tileKey, type TileQuery } from './loader';
+import { POINTS_MAX_COUNT, TileLoader, blockSizeFor, concatRows, overlapEstimate, shouldFetchPoints, splitDatasets, splitLive, tileKey, type TileQuery } from './loader';
 import { LruCache } from './lru';
 import { RefreshClock } from './refresh';
 import { keepContentRefinement, type RefinableTile } from './refinement';
@@ -69,11 +69,47 @@ describe('zoomToLevel', () => {
 });
 
 describe('shouldFetchPoints', () => {
-  it('needs z ≥ 12 and a sum ≤ 4000', () => {
+  it('needs z ≥ 12 and a count ≤ 4000', () => {
     expect(shouldFetchPoints(12, 4000)).toBe(true);
     expect(shouldFetchPoints(12, 4001)).toBe(false);
     expect(shouldFetchPoints(11, 10)).toBe(false);
     expect(shouldFetchPoints(16, 0)).toBe(true);
+  });
+});
+
+describe('splitDatasets', () => {
+  it('decides each dataset on its own count, not the sum', () => {
+    const counts = new Map([
+      ['citibike', 120],
+      ['taxi', 27_000],
+      ['mta_bus', 40],
+      ['nyc311', 4000],
+    ]);
+    expect(splitDatasets(16, counts)).toEqual({ points: ['citibike', 'mta_bus', 'nyc311'], density: ['taxi'] });
+  });
+  it('keeps every dataset as density below z12', () => {
+    expect(splitDatasets(11, new Map([['citibike', 3]]))).toEqual({ points: [], density: ['citibike'] });
+  });
+  it('shows several datasets as points even when their sum is over the limit', () => {
+    expect(splitDatasets(14, new Map([['a', 3000], ['b', 3000]])).points).toEqual(['a', 'b']);
+  });
+});
+
+describe('blockSizeFor', () => {
+  it('keeps 4×4 blocks to z14, then grows so a block stays ≈ 10 km wide', () => {
+    expect([10, 14, 15, 16, 17, 19].map(blockSizeFor)).toEqual([4, 4, 8, 16, 32, 32]);
+  });
+});
+
+describe('overlapEstimate', () => {
+  const cell = (west: number, south: number, count: number) => ({ bounds: { west, south, east: west + 1, north: south + 1 }, count });
+  it('weights each cell by the share of it inside the rect', () => {
+    const rect = { west: 0.5, south: 0, east: 1.5, north: 0.5 };
+    // A quarter of each of the first two cells is inside; the third is outside.
+    expect(overlapEstimate(rect, [cell(0, 0, 100), cell(1, 0, 40), cell(5, 5, 1000)])).toBeCloseTo(25 + 10);
+  });
+  it('counts whole cells inside the rect', () => {
+    expect(overlapEstimate({ west: -1, south: -1, east: 3, north: 3 }, [cell(0, 0, 7), cell(1, 1, 5)])).toBe(12);
   });
 });
 
@@ -194,9 +230,9 @@ describe('TileLoader', () => {
     expect(sum).toBeLessThanOrEqual(5000);
     expect(sum).toBeGreaterThan(4800);
     expect(totals.every((t) => t > 1000)).toBe(true);
-    const allTokens = results.flatMap((r) => (r.kind === 'density' ? r.tokens : []));
+    const allTokens = results.flatMap((r) => r.density?.tokens ?? []);
     expect(new Set(allTokens).size).toBe(allTokens.length); // no cell drawn twice
-    expect(results.every((r) => r.kind === 'density')).toBe(true);
+    expect(results.every((r) => r.density && !r.points)).toBe(true);
   });
 
   it('switches sparse tiles at z ≥ 12 to points', async () => {
@@ -206,9 +242,9 @@ describe('TileLoader', () => {
     const { client, calls } = fakeClient(pts);
     const loader = new TileLoader(client, { countLevels });
     const [a, b] = await Promise.all([loader.load(dense, q), loader.load(sparse, q)]);
-    expect(a.kind).toBe('density');
-    expect(b.kind).toBe('points');
-    expect(b.kind === 'points' && b.points.length).toBe(300);
+    expect(a.density && !a.points).toBeTruthy();
+    expect(b.points && !b.density).toBeTruthy();
+    expect(b.points?.length).toBe(300);
     expect(calls.map((c) => c.endpoint)).toEqual(['aggregate', 'points']);
     // The points request only covers the sparse tile.
     expect(calls[1]!.rect).toEqual(tileToRect(sparse));
@@ -218,7 +254,9 @@ describe('TileLoader', () => {
     const t = { z: 11, x: 603, y: 769 };
     const { client } = fakeClient(scatter(tileToRect(t), 10));
     const loader = new TileLoader(client, { countLevels });
-    expect((await loader.load(t, q)).kind).toBe('density');
+    const res = await loader.load(t, q);
+    expect(res.density?.total).toBe(10);
+    expect(res.points).toBeNull();
   });
 
   it('caches by tile + data version', async () => {
@@ -278,16 +316,123 @@ describe('TileLoader', () => {
       ['points', { datasets: ['b'] }],
       ['points', { datasets: ['a'], kinds: ['x'] }],
     ]);
-    expect(res.kind).toBe('points');
-    expect(res.kind === 'points' && res.points.length).toBe(40); // 20 of b + 20 of a with kind x
-    expect(res.kind === 'points' && Array.from(new Set(res.points.dataset)).sort()).toEqual([1, 2]);
+    expect(res.density).toBeNull();
+    expect(res.points?.length).toBe(40); // 20 of b + 20 of a with kind x
+    expect(Array.from(new Set(res.points!.dataset)).sort()).toEqual([1, 2]);
+  });
+
+  // Times Square: the z16 tile and points well inside it.
+  const ts = { z: 16, ...lngLatToTile(-73.9855, 40.758, 16) };
+  const inner = (t: { z: number; x: number; y: number }, f = 0.25): Rect => {
+    const r = tileToRect(t);
+    const [dx, dy] = [(r.east - r.west) * f, (r.north - r.south) * f];
+    return { west: r.west + dx, east: r.east - dx, south: r.south + dy, north: r.north - dy };
+  };
+  const tagged = (pts: Pt[], dataset: string) => pts.map((p) => ({ ...p, dataset, kind: dataset }));
+  const liveStatic = (live: number): TileQuery => ({
+    maxCells: 16,
+    parts: [
+      { key: `L${live}`, live: true, datasets: ['citibike', 'mta_bus'], groups: [{ datasets: ['citibike', 'mta_bus'] }] },
+      { key: 'S0', datasets: ['taxi'], groups: [{ datasets: ['taxi'] }] },
+    ],
+  });
+
+  it('shows sparse live datasets as points over a dense static dataset', async () => {
+    const pts = [...tagged(scatter(inner(ts), 9000), 'taxi'), ...tagged(scatter(inner(ts), 30), 'citibike'), ...tagged(scatter(inner(ts), 12), 'mta_bus')];
+    const { client, calls } = fakeClient(pts);
+    const loader = new TileLoader(client, { countLevels });
+    const res = await loader.load(ts, liveStatic(0));
+    expect(res.density?.total).toBe(9000); // taxi, drawn under the points
+    expect(res.density?.clipped).toBe(false);
+    expect(res.points?.length).toBe(42);
+    expect(new Set(res.points!.kind)).toEqual(new Set(['citibike', 'mta_bus']));
+    expect(calls.map((c) => [c.endpoint, c.filter.datasets])).toEqual([
+      ['aggregate', ['citibike', 'mta_bus']],
+      ['aggregate', ['taxi']],
+      ['points', ['citibike', 'mta_bus']],
+    ]);
+    // A live refresh reloads only the live part: one aggregate and one points request.
+    calls.length = 0;
+    const next = await loader.load(ts, liveStatic(1));
+    expect(calls.map((c) => [c.endpoint, c.filter.datasets])).toEqual([
+      ['aggregate', ['citibike', 'mta_bus']],
+      ['points', ['citibike', 'mta_bus']],
+    ]);
+    expect(next.density?.total).toBe(9000);
+  });
+
+  it('puts live rows after static ones, so live vehicles are drawn on top', async () => {
+    const pts = [...tagged(scatter(inner(ts), 30), 'taxi'), ...tagged(scatter(inner(ts), 5), 'mta_bus')];
+    const { client } = fakeClient(pts);
+    const loader = new TileLoader(client, { countLevels });
+    const res = await loader.load(ts, liveStatic(0));
+    expect(res.points!.kind.slice(0, 30).every((k) => k === 'taxi')).toBe(true);
+    expect(res.points!.kind.slice(30)).toEqual(Array(5).fill('mta_bus'));
+  });
+
+  it('splits a part per dataset only where its summed count is too dense', async () => {
+    const sparseTile = { ...ts, x: ts.x ^ 1 }; // same aligned block, so one batch
+    const pts = [
+      ...tagged(scatter(inner(ts), 6000), 'taxi'),
+      ...tagged(scatter(inner(ts), 100), 'nyc311'),
+      ...tagged(scatter(inner(sparseTile), 50), 'taxi'),
+      ...tagged(scatter(inner(sparseTile), 20), 'nyc311'),
+    ];
+    const { client, calls } = fakeClient(pts);
+    const loader = new TileLoader(client, { countLevels });
+    const part = { key: 'S0', datasets: ['nyc311', 'taxi'], groups: [{ datasets: ['nyc311', 'taxi'] }] };
+    const [dense, sparse] = await Promise.all([loader.load(ts, { maxCells: 16, parts: [part] }), loader.load(sparseTile, { maxCells: 16, parts: [part] })]);
+    // The last dataset's counts are the part's sum minus the others: no aggregate for taxi alone.
+    expect(calls.map((c) => [c.endpoint, c.filter.datasets])).toEqual([
+      ['aggregate', ['nyc311', 'taxi']],
+      ['aggregate', ['nyc311']],
+      ['points', ['nyc311', 'taxi']],
+      ['points', ['nyc311']],
+    ]);
+    expect(calls[1]!.rect).toEqual(tileToRect(ts)); // only the dense tile is split
+    expect(dense.density?.total).toBe(6000);
+    expect(dense.points?.length).toBe(100);
+    expect(new Set(dense.points!.kind)).toEqual(new Set(['nyc311']));
+    expect(sparse.density).toBeNull();
+    expect(sparse.points?.length).toBe(70);
+  });
+
+  it('becomes points past z16 by estimating tile counts from level-16 cells', async () => {
+    // ~27k taxi pickups over the z16 tile, so ≈ 1700 per z18 tile (16 per z16 tile).
+    const pts = tagged(scatter(tileToRect(ts), 27_000), 'taxi');
+    const { client, calls } = fakeClient(pts);
+    const loader = new TileLoader(client, { countLevels });
+    const part = { key: 'S0', datasets: ['taxi'], groups: [{ datasets: ['taxi'] }] };
+    const at = (z: number) => ({ z, x: ts.x * 2 ** (z - 16) + 1, y: ts.y * 2 ** (z - 16) + 1 });
+    const t17 = at(17);
+    const [z17, next] = await Promise.all([loader.load(t17, { maxCells: 16, parts: [part] }), loader.load({ ...t17, x: t17.x ^ 1 }, { maxCells: 16, parts: [part] })]);
+    expect(z17.points).toBeNull();
+    expect(z17.density?.clipped).toBe(true);
+    // Cells straddling the shared edge are in both tiles (each draws them clipped to itself),
+    // so a dense tile next to a sparse one leaves no gap.
+    const shared = z17.density!.tokens.filter((t) => next.density!.tokens.includes(t));
+    expect(shared.length).toBeGreaterThan(0);
+    const z18 = await loader.load(at(18), { maxCells: 16, parts: [part] });
+    expect(calls.filter((c) => c.endpoint === 'aggregate').every((c) => c.level === 16)).toBe(true);
+    expect(z18.density).toBeNull();
+    expect(z18.points!.length).toBeGreaterThan(1300);
+    expect(z18.points!.length).toBeLessThan(2100);
+  });
+
+  it('keeps the limit above what one tile can hold per dataset', async () => {
+    const { client } = fakeClient(tagged(scatter(inner(ts), 10), 'a'));
+    const seen: number[] = [];
+    const spy = { aggregate: client.aggregate, points: (req: Parameters<typeof client.points>[0]) => (seen.push(req.limit!), client.points(req)) };
+    const loader = new TileLoader(spy, { countLevels });
+    await loader.load(ts, { maxCells: 16, parts: [{ key: 'S0', datasets: ['a', 'b'], groups: [{ datasets: ['a', 'b'] }] }] });
+    expect(seen).toEqual([2 * 2 * POINTS_MAX_COUNT]);
   });
 
   it('shows an empty tile without requests when no dataset is selected', async () => {
     const { client, calls } = fakeClient(scatter(tileToRect({ z: 10, x: 301, y: 385 }), 10));
     const loader = new TileLoader(client, { countLevels });
     const res = await loader.load({ z: 13, x: 2413, y: 3078 }, { maxCells: 16, parts: [] });
-    expect(res).toMatchObject({ kind: 'density', total: 0 });
+    expect(res).toMatchObject({ density: null, points: null, total: 0 });
     expect(calls).toHaveLength(0);
   });
 
@@ -354,22 +499,23 @@ describe('keepContentRefinement', () => {
   });
 });
 
+const mk = (id: number, kind: string): PointsBatch => ({
+  length: 1,
+  id: Uint32Array.of(id),
+  lng: Float64Array.of(id),
+  lat: Float64Array.of(-id),
+  heading: Float32Array.of(1),
+  speed: Float32Array.of(2),
+  dataset: Uint16Array.of(id),
+  kind: [kind],
+  route: ['r'],
+  updated_at: Uint32Array.of(100 + id),
+  attr1: Float32Array.of(id / 2),
+  attr2: Float32Array.of(0),
+});
+
 describe('concatRows', () => {
   it('concatenates every column', () => {
-    const mk = (id: number, kind: string): PointsBatch => ({
-      length: 1,
-      id: Uint32Array.of(id),
-      lng: Float64Array.of(id),
-      lat: Float64Array.of(-id),
-      heading: Float32Array.of(1),
-      speed: Float32Array.of(2),
-      dataset: Uint16Array.of(id),
-      kind: [kind],
-      route: ['r'],
-      updated_at: Uint32Array.of(100 + id),
-      attr1: Float32Array.of(id / 2),
-      attr2: Float32Array.of(0),
-    });
     const b = concatRows([mk(1, 'x'), mk(2, 'y')]);
     expect(b.length).toBe(2);
     expect(Array.from(b.id)).toEqual([1, 2]);
@@ -377,5 +523,27 @@ describe('concatRows', () => {
     expect(b.kind).toEqual(['x', 'y']);
     expect(Array.from(b.updated_at)).toEqual([101, 102]);
     expect(Array.from(b.attr1)).toEqual([0.5, 1]);
+  });
+});
+
+describe('splitLive', () => {
+  // datasets 1 and 3 are live, 2 is static (e.g. buses and Citi Bike over taxi pickups)
+  const live = new Set([1, 3]);
+
+  it('puts live datasets on one side and static ones on the other, in row order', () => {
+    const b = concatRows([mk(1, 'bus'), mk(2, 'taxi'), mk(3, 'dock'), mk(2, 'taxi2')]);
+    const { still, live: moving } = splitLive(b, live);
+    expect(Array.from(still!.id)).toEqual([2, 2]);
+    expect(still!.kind).toEqual(['taxi', 'taxi2']);
+    expect(Array.from(moving!.id)).toEqual([1, 3]);
+    expect(moving!.kind).toEqual(['bus', 'dock']);
+  });
+
+  it('reuses the batch when one side has every row, and caches per live-id set', () => {
+    const b = concatRows([mk(2, 'a'), mk(2, 'b')]);
+    const s = splitLive(b, live);
+    expect(s).toEqual({ still: b, live: null });
+    expect(splitLive(b, live)).toBe(s);
+    expect(splitLive(b, new Set([2]))).toEqual({ still: null, live: b });
   });
 });
