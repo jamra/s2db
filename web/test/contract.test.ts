@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGGREGATE_SCHEMA, SchemaError, decodeArrow } from '../src/api/arrow';
 import { ApiError, S2dbClient, parseServerTiming, parseStats } from '../src/api/client';
 import type { Rect } from '../src/api/types';
+import { pictureData } from '../src/layers/vehicles';
 import { cellLevel, fromToken } from '../src/s2';
 import { toArrowStream } from '../mock/arrow';
 import { ZONES_PATH } from '../mock/plugin';
@@ -66,6 +67,31 @@ describe('contract: mock + client', () => {
     const s311 = list.find((d) => d.name === 'nyc311')!;
     expect(s311).toMatchObject({ live: false, ttl_s: null });
     for (const d of list) expect(Object.keys(d).sort()).toEqual(['attrs', 'count', 'id', 'label', 'last_update', 'live', 'name', 'ttl_s']);
+  });
+
+  it('carries aircraft altitude from the API (attr1, metres) to the height they are drawn at', async () => {
+    const datasets = await client.datasets();
+    const air = datasets.find((d) => d.name === 'aircraft')!;
+    expect(air.attrs[0]).toMatch(/^altitude/);
+    const { data } = await client.points({ rect: { west: -74.3, south: 40.4, east: -73.6, north: 41 }, datasets: ['aircraft'] });
+    const p = pictureData(data, new Map([[air.id, 'aircraft']]));
+    expect(p.vehicles.rows.length).toBe(data.length);
+    let flying = 0;
+    let parked = 0;
+    p.vehicles.rows.forEach((row, k) => {
+      const z = p.vehicles.positions[3 * k + 2]!;
+      if (data.attr2[row] === 1) {
+        parked++;
+        expect(z).toBe(0);
+      } else {
+        flying++;
+        expect(z).toBe(Math.max(0, data.attr1[row]!));
+      }
+    });
+    expect(flying).toBeGreaterThan(0);
+    expect(parked).toBeGreaterThan(0);
+    // Every airborne aircraft above the threshold gets a line down to the ground.
+    expect(p.stems.top.length / 3).toBe(Array.from(p.vehicles.positions).filter((_, i) => i % 3 === 2 && _ >= 15).length);
   });
 
   it('filters points by dataset, kind and min_attr1, and returns the attribute columns', async () => {

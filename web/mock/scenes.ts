@@ -105,6 +105,12 @@ function airports(): SceneObject[] {
     ac(-73.7895, 40.6465, 90, 0, 'on_ground', 'heavy', 'BAW178'),
     ac(-73.7860, 40.6475, 270, 0, 'on_ground', 'heavy', 'AAL100'),
     ac(-73.7835, 40.6450, 0, 6, 'on_ground', 'large', 'NKS1408', 0, 500),
+    // Climbing and descending traffic at different heights (attr1 = altitude in metres), so tilted
+    // views show planes above the ground with a line down to it.
+    ac(-73.9005, 40.7735, 45, 110, 'airborne', 'large', 'DAL845', 900, 6000),
+    ac(-73.8305, 40.7455, 224, 95, 'airborne', 'small', 'RPA3320', 1500, 6000),
+    ac(-73.9605, 40.7125, 90, 140, 'airborne', 'heavy', 'UAE201', 2600, 6000),
+    ac(-73.9455, 40.6805, 314, 120, 'airborne', 'large', 'JBU615', 1900, 6000),
     // Helicopters: Downtown Manhattan Heliport tours.
     // (Category rotorcraft; slow and airborne would draw them as helicopters even without one.)
     ac(-74.0118, 40.6992, 200, 18, 'airborne', 'rotorcraft', 'N407NY', 150, 2500),

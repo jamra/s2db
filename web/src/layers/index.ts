@@ -14,7 +14,9 @@ import { coveringTiles } from '../tiles/covering';
 import { tileToRect, type TileIndex } from '../tiles/geometry';
 import { keepContentRefinement } from '../tiles/refinement';
 import { splitLive, type DensityCells, type TileData } from '../tiles/loader';
-import { VARIANT_LABELS } from '../icons/variants';
+import { VARIANT_LABELS, type VehicleVariant } from '../icons/variants';
+import { variantSetKey } from '../icons/models';
+import type { VehicleModels } from './model-assets';
 import type { IconMapping } from '../icons/atlas';
 import type { Texture } from '@luma.gl/core';
 import { cachedPictureData, pickedRow, pictureData, pictureLayers } from './vehicles';
@@ -140,6 +142,10 @@ export type LayerContext = {
   liveIds: ReadonlySet<number>;
   /** Shared icon atlas; null until the GPU device exists (objects are drawn as dots until then). */
   atlas: { texture: Texture; mapping: IconMapping } | null;
+  /** Shared glTF per model type; null until loaded (vehicles are flat pictures meanwhile). */
+  models: VehicleModels | null;
+  /** Variants drawn as 3D models at the current zoom (only ones whose model has loaded). */
+  modelVariants: ReadonlySet<VehicleVariant>;
   densityScale: DensityScale;
   /** Bumped whenever DensityScale grows, to recolour already-loaded tiles. */
   scaleVersion: number;
@@ -170,11 +176,11 @@ function densitySubLayer(ctx: LayerContext, id: string, tile: TileIndex, level: 
 }
 
 function pointsSubLayers(ctx: LayerContext, id: string, b: PointsBatch): Layer[] {
-  const pictures = ctx.atlas ? pictureData(b, ctx.names) : null;
+  const pictures = ctx.atlas ? pictureData(b, ctx.names, ctx.modelVariants) : null;
   const rows = pictures?.dotRows;
   const n = rows ? rows.length : b.length;
   const { positions, tickTargets, fill, tick } = pointAttributes(b, ctx.colors, 30, rows);
-  const pictureSubLayers = pictures && ctx.atlas ? pictureLayers(id, pictures, ctx.atlas) : [];
+  const pictureSubLayers = pictures && ctx.atlas ? pictureLayers(id, pictures, ctx.atlas, ctx.models) : [];
   if (n === 0) return pictureSubLayers;
   return [
     new LineLayer({
@@ -235,7 +241,7 @@ function tileLayer(ctx: LayerContext, what: TilePass): Layer | null {
     refinementStrategy: keepContentRefinement as RefinementStrategyFunction,
     updateTriggers: {
       getTileData: [ctx.tileQueryKey, ctx.state.maxCells],
-      renderSubLayers: what === 'density' ? [ctx.scaleVersion] : [ctx.colors, ctx.names, ctx.liveIds, ctx.atlas],
+      renderSubLayers: what === 'density' ? [ctx.scaleVersion] : [ctx.colors, ctx.names, ctx.liveIds, ctx.atlas, ctx.models, variantSetKey(ctx.modelVariants)],
     },
     onTileLoad: (tile) => {
       if (tile.content) ctx.onTileLoaded(tile.content);
@@ -405,7 +411,7 @@ export function tooltip(info: PickingInfo, state: AppState, colors?: ReadonlyMap
   const sub = info.sourceLayer?.id ?? '';
   const pass = id === PASS_IDS.live ? 'live' : id === PASS_IDS.static ? 'still' : null;
   const b = pass && content?.points && liveIds ? splitLive(content.points, liveIds)[pass] : null;
-  if (b && index >= 0 && /-(points|vehicles|markers)$/.test(sub)) {
+  if (b && index >= 0 && /-(points|vehicles|markers|model-\w+)$/.test(sub)) {
     const pictures = cachedPictureData(b);
     const i = pictures ? pickedRow(pictures, sub, index) : sub.endsWith('-points') ? index : -1;
     if (i < 0 || i >= b.length) return null;
