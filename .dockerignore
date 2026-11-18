@@ -1,0 +1,10 @@
+.git
+target/
+db/
+*.db/
+node_modules/
+web/node_modules/
+web/dist/
+web/docs/
+data/taxi/
+.env

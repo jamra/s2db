@@ -21,6 +21,25 @@ cargo run --release -p s2db-server -- --sim        # plus 100k simulated vehicle
 # open http://localhost:8080
 ```
 
+## Deploy
+
+The `Dockerfile` builds the web app and the server into one image (it serves `web/dist` itself,
+so there is a single port, 8080). The database lives on a volume at `/data`.
+
+```sh
+cp .env.example .env                 # optional feed keys; feeders without a key are skipped
+docker compose up -d --build         # http://localhost:8080
+```
+
+- Extra flags go after the image name (`command: ["--sim"]` in compose, `docker run ... s2db --sim`).
+- Run one instance only: RocksDB is single-writer.
+- `fly.toml` is a starting point for Fly.io (steps in its header comment); any host that runs a
+  container with a persistent volume works the same way.
+- The server exits cleanly on SIGINT only, so the image, compose file and `fly.toml` set it as the stop signal.
+- The Rust build is memory hungry: `docker build --build-arg CARGO_BUILD_JOBS=2 .` on a small builder.
+- Not yet built or run in CI or on a Docker host. The `Dockerfile` was written from the repo's
+  build steps and `--help`, not exercised.
+
 ### Data
 
 Every object belongs to a dataset (see `CONTRACT.md`, *Objects and datasets*).
