@@ -16,7 +16,9 @@ proportions and colour only. No logos, trademarks or traced images are used.
 | Kind / route / attrs → variant, true sizes, pixel minimums, metres → pixels | `src/icons/variants.ts` (pure, tested in `src/icons/icons.test.ts`) |
 | The drawings (SVG path data in metres, nose / bow up) | `src/icons/shapes.ts` |
 | One icon atlas for every variant and airline accent, rasterised once with `Path2D` | `src/icons/atlas.ts` |
-| Layers: true-scale vehicles, screen-size markers, bunched-bus rings | `src/layers/vehicles.ts` |
+| Layers: true-scale vehicles (flat and 3D), screen-size markers, bunched-bus rings, aircraft altitude lines | `src/layers/vehicles.ts` |
+| Variant → 3D model, tint, orientation, scale, flat → 3D zoom threshold | `src/icons/models.ts` (pure, tested in `src/icons/models.test.ts`) |
+| The glTF models and the script that builds them | `public/models/*.glb`, `scripts/gen-models.ts` + `scripts/models/` (`npm run models`) |
 
 - **Variant.** Chosen per object from its dataset and fields. The variant tables below give the rules. Datasets
   without a picture (311, collisions, unknown names) keep the coloured dots.
@@ -42,6 +44,38 @@ proportions and colour only. No logos, trademarks or traced images are used.
   atlas texture. The texture is uploaded once from the deck device in `main.ts`, about
   2048 × 1160 px. Attributes are binary typed arrays cached per points batch. There are no
   DOM elements or per-object images.
+
+### 3D models
+
+Ten low-poly models (boxes, prisms and cylinders, 100–400 triangles each), built by
+`npm run models` from `scripts/models/vehicles.ts` and checked in as GLB: `taxi`, `bus`,
+`bus_artic`, `cargo`, `tanker`, `ferry`, `boat`, `jet`, `prop`, `heli`. No third-party
+assets.
+
+- **One model per type.** `MODEL_OF` maps each variant to a model (a 40 ft local, SBS and express
+  coach share `bus`; cabs, cars and airport vehicles share `taxi`; narrowbody, widebody and
+  regional jets share `jet`). Variants differ by true size and by tint: body panels are white
+  and the instance colour (`modelTint`) multiplies them, glass and wheels stay dark.
+- **Unit-normalised.** Every model is 1 wide (beam / wingspan) and 1 long, nose at −z, with
+  height in units of length, so a layer scales it by `[width, length, length]` metres from the
+  same `VEHICLES` table the flat icons use. The generator checks nothing leaves the unit box.
+- **Loaded once.** `loadVehicleModels()` fetches and parses each GLB once; every tile's
+  `ScenegraphLayer` (one per model type present) shares the parsed glTF.
+- **Flat picture → 3D model.** A variant is drawn as a model from the zoom where its true length
+  is 1.5 × its minimum pixel size (`modelZoom`): container ships from about z12, airliners
+  from about z15.7, buses from z16.5, cabs from z16.6 in Manhattan. Below that the flat icon
+  (held at its minimum size) is used, as before. The switch follows the zoom live (a render is
+  scheduled when the set of model variants changes), and the picture data is cached per
+  batch and per set.
+- **Picking.** Models are pickable like the flat icons; the tooltip maps a picked instance back
+  to its batch row (`pickedRow`, sub-layer ids `…-model-<name>`) and still says what it is drawn as.
+- **Lighting.** `_lighting: 'pbr'` with a `LightingEffect` (ambient plus a sun in the south-east, the
+  direction the basemap's building light uses).
+- **Aircraft altitude.** The aircraft feed already writes barometric (else geometric) altitude in metres to
+  `attr1` (0 when it has none) and the on-ground flag to `attr2`, so the API needs no new
+  column; the web client derives the height (`altitudeM`): on the ground, missing, zero or negative
+  → 0, else `attr1`. Flat icons and models are placed at that height, and above 15 m a thin line
+  joins each aircraft to the point on the ground below.
 
 ### Variant tables
 

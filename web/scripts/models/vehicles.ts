@@ -28,26 +28,26 @@ function taxi(): MeshBuilder {
 }
 
 function bus(): MeshBuilder {
-  const m = new MeshBuilder({ body: WHITE, dark: DARK, accent: { color: [0.0, 0.25, 0.62] } });
-  m.box('body', [-1.3, 1.3], [0.4, 3.1], [-6.25, 6.25]);
-  m.box('dark', [-1.32, 1.32], [1.55, 2.65], [-5.9, 5.6]); // side windows
-  m.box('dark', [-1.2, 1.2], [1.2, 2.7], [6.2, 6.3]); // windscreen
-  m.box('accent', [-1.32, 1.32], [0.95, 1.3], [-6.2, 6.2]); // livery stripe
-  m.box('accent', [-0.9, 0.9], [3.1, 3.3], [-3, 2]); // roof unit
+  const m = new MeshBuilder({ body: WHITE, dark: DARK, accent: { color: [0.0, 0.25, 0.62] }, roof: GREY });
+  m.box('body', [-1.28, 1.28], [0.4, 3.1], [-6.25, 6.2]);
+  m.box('dark', [-1.3, 1.3], [1.55, 2.65], [-5.9, 5.6]); // side windows
+  m.box('dark', [-1.2, 1.2], [1.2, 2.7], [6.2, 6.25]); // windscreen
+  m.box('accent', [-1.3, 1.3], [0.95, 1.3], [-6.2, 6.15]); // livery stripe
+  m.box('roof', [-0.9, 0.9], [3.1, 3.3], [-3, 2]); // roof unit
   for (const sx of [-1, 1]) for (const l of [-4.2, 3.6]) m.cylinder('dark', 'x', [0.5, l], 0.5, 0.5, sx * 1.15 - 0.15, sx * 1.15 + 0.15);
   return m;
 }
 
 function busArtic(): MeshBuilder {
-  const m = new MeshBuilder({ body: WHITE, dark: DARK, accent: { color: [0.0, 0.25, 0.62] } });
+  const m = new MeshBuilder({ body: WHITE, dark: DARK, accent: { color: [0.0, 0.25, 0.62] }, roof: GREY });
   const seg = (l0: number, l1: number, windscreen: boolean) => {
-    m.box('body', [-1.3, 1.3], [0.4, 3.1], [l0, l1]);
-    m.box('dark', [-1.32, 1.32], [1.55, 2.65], [l0 + 0.4, l1 - 0.4]);
-    m.box('accent', [-1.32, 1.32], [0.95, 1.3], [l0 + 0.05, l1 - 0.05]);
-    m.box('accent', [-0.9, 0.9], [3.1, 3.3], [l0 + 1.5, l1 - 1.5]);
-    if (windscreen) m.box('dark', [-1.2, 1.2], [1.2, 2.7], [l1 - 0.05, l1 + 0.05]);
+    m.box('body', [-1.28, 1.28], [0.4, 3.1], [l0, l1]);
+    m.box('dark', [-1.3, 1.3], [1.55, 2.65], [l0 + 0.4, l1 - 0.4]);
+    m.box('accent', [-1.3, 1.3], [0.95, 1.3], [l0 + 0.05, l1 - 0.05]);
+    m.box('roof', [-0.9, 0.9], [3.1, 3.3], [l0 + 1.5, l1 - 1.5]);
+    if (windscreen) m.box('dark', [-1.2, 1.2], [1.2, 2.7], [l1, l1 + 0.05]);
   };
-  seg(0.5, 9.15, true); // front
+  seg(0.5, 9.1, true); // front
   seg(-9.15, -0.5, false); // rear
   m.box('dark', [-1.1, 1.1], [0.6, 2.9], [-0.5, 0.5]); // bellows
   for (const sx of [-1, 1]) for (const l of [6.4, -2.2, -6.9]) m.cylinder('dark', 'x', [0.5, l], 0.5, 0.5, sx * 1.15 - 0.15, sx * 1.15 + 0.15);
@@ -95,13 +95,13 @@ function tanker(): MeshBuilder {
 function ferry(): MeshBuilder {
   const m = new MeshBuilder({ body: WHITE, dark: DARK, hull: { color: [0.2, 0.22, 0.26] }, accent: { color: [0.95, 0.5, 0.1] } });
   // Double-ended hull.
-  m.extrude('hull', 'xl', [[-4.25, -10], [4.25, -10], [4.25, 8], [0, 13], [-4.25, 8]], 0, 2.2);
-  m.box('body', [-3.6, 3.6], [2.2, 4.6], [-8.5, 7]); // main deck cabin
-  m.box('dark', [-3.65, 3.65], [3.0, 4.0], [-8, 6.5]); // windows
-  m.box('body', [-3, 3], [4.6, 6.2], [-5, 3.5]); // upper cabin
-  m.box('dark', [-3.05, 3.05], [5.0, 5.8], [-4.5, 3.2]);
-  m.box('accent', [-2.8, 2.8], [6.2, 6.4], [-4.6, 3.1]); // roof stripe
-  m.box('accent', [-3.62, 3.62], [2.25, 2.8], [-8.5, 7]); // livery band
+  m.extrude('hull', 'xl', [[-4.25, -13], [4.25, -13], [4.25, 9], [0, 13], [-4.25, 9]], 0, 2.2);
+  m.box('body', [-3.6, 3.6], [2.2, 4.6], [-10.5, 8]); // main deck cabin
+  m.box('dark', [-3.65, 3.65], [3.0, 4.0], [-10, 7.5]); // windows
+  m.box('body', [-3, 3], [4.6, 6.2], [-6, 4.5]); // upper cabin
+  m.box('dark', [-3.05, 3.05], [5.0, 5.8], [-5.5, 4.2]);
+  m.box('accent', [-2.8, 2.8], [6.2, 6.4], [-5.6, 4.1]); // roof stripe
+  m.box('accent', [-3.62, 3.62], [2.25, 2.8], [-10.5, 8]); // livery band
   return m;
 }
 
@@ -127,8 +127,8 @@ function jet(): MeshBuilder {
   m.cylinder('body', 'l', [0, y], 2, 0.4, -12, -18.8, 10); // tail cone
   m.box('dark', [-1.4, 1.4], [y + 0.7, y + 1.2], [14.4, 15.6]); // cockpit
   wings(m, 'body', y - 1.2, y - 0.95, [[1.8, 4], [17.9, -4.5], [17.9, -7], [1.8, -7.5]]);
-  wings(m, 'body', y + 0.1, y + 0.3, [[0.6, -14.5], [6.5, -18], [6.5, -19.5], [0.6, -19]]); // tailplane
-  m.extrude('body', 'ly', [[-12, y + 1.5], [-18.2, y + 7], [-19.6, y + 7], [-18.8, y + 1.5]], -0.2, 0.2); // fin
+  wings(m, 'body', y + 0.1, y + 0.3, [[0.6, -13.5], [6.5, -17.3], [6.5, -18.7], [0.6, -18.2]]); // tailplane
+  m.extrude('body', 'ly', [[-12, y + 1.5], [-17.3, y + 7], [-18.7, y + 7], [-18.2, y + 1.5]], -0.2, 0.2); // fin
   for (const sx of [-1, 1]) m.cylinder('dark', 'l', [sx * 6, y - 2.2], 1.1, 1.1, 0.5, 4.5, 8); // engines
   return m;
 }
@@ -137,14 +137,14 @@ function prop(): MeshBuilder {
   const m = new MeshBuilder({ body: WHITE, dark: DARK, accent: { color: [0.75, 0.15, 0.12] } });
   const y = 1.9;
   m.cylinder('body', 'l', [0, y], 0.75, 0.75, -2, 2.6, 8);
-  m.cylinder('body', 'l', [0, y], 0.75, 0.35, 2.6, 3.3, 8); // cowling
-  m.cylinder('body', 'l', [0, y], 0.75, 0.15, -2, -4.2, 8); // tail cone
+  m.cylinder('body', 'l', [0, y], 0.75, 0.35, 2.6, 3.8, 8); // cowling
+  m.cylinder('body', 'l', [0, y], 0.75, 0.15, -2, -4.1, 8); // tail cone
   m.box('dark', [-0.78, 0.78], [y + 0.1, y + 0.7], [0.3, 1.6]); // windows
   m.box('body', [-5.5, 5.5], [y + 0.75, y + 0.9], [-0.6, 1.0]); // high wing
   m.box('accent', [-5.5, 5.5], [y + 0.78, y + 0.92], [-0.62, -0.5]);
-  wings(m, 'body', y + 0.1, y + 0.18, [[0.2, -3.2], [2.2, -4.1], [2.2, -4.8], [0.2, -4.8]]);
-  m.extrude('body', 'ly', [[-3, y + 0.3], [-4.2, y + 1.6], [-4.8, y + 1.6], [-4.6, y + 0.3]], -0.08, 0.08);
-  m.cylinder('dark', 'l', [0, y], 1.05, 1.05, 3.25, 3.3, 8); // propeller disc
+  wings(m, 'body', y + 0.1, y + 0.18, [[0.2, -2.7], [2.2, -3.5], [2.2, -4.1], [0.2, -4.1]]);
+  m.extrude('body', 'ly', [[-2.5, y + 0.3], [-3.5, y + 1.6], [-4.1, y + 1.6], [-4.0, y + 0.3]], -0.08, 0.08);
+  m.cylinder('dark', 'l', [0, y], 1.05, 1.05, 3.8, 3.85, 8); // propeller disc
   for (const sx of [-1, 1]) m.cylinder('dark', 'x', [0.2, 0.9], 0.2, 0.2, sx * 0.9 - 0.05, sx * 0.9 + 0.05); // wheels
   return m;
 }
@@ -155,7 +155,7 @@ function heli(): MeshBuilder {
   m.box('body', [-0.65, 0.65], [y - 0.7, y + 0.8], [-1.6, 1.4]); // cabin
   m.box('dark', [-0.67, 0.67], [y, y + 0.7], [0.2, 1.3]); // windscreen
   m.cylinder('body', 'l', [0, y + 0.3], 0.25, 0.12, -1.6, -6.3, 6); // tail boom
-  m.extrude('body', 'ly', [[-5.6, y + 0.1], [-6.3, y + 1.3], [-6.5, y + 1.3], [-6.3, y + 0.1]], -0.05, 0.05);
+  m.extrude('body', 'ly', [[-5.6, y + 0.1], [-6.1, y + 1.3], [-6.3, y + 1.3], [-6.2, y + 0.1]], -0.05, 0.05);
   m.cylinder('body', 'y', [0, -0.2], 0.2, 0.2, y + 0.8, y + 1.1, 6); // mast
   m.cylinder('dark', 'y', [0, -0.2], 5.35, 5.35, y + 1.1, y + 1.14, 12); // main rotor disc
   for (const sx of [-1, 1]) m.box('accent', [sx * 0.6 - 0.05, sx * 0.6 + 0.05], [0, 0.1], [-1.2, 1.3]); // skids

@@ -1,3 +1,4 @@
+import { AmbientLight, DirectionalLight, LightingEffect } from '@deck.gl/core';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -27,6 +28,9 @@ import { TileLoader, type TileData, type TilePart } from './tiles/loader';
 import { RefreshClock } from './tiles/refresh';
 import { Panel } from './ui/panel';
 import { getAtlas, type IconMapping } from './icons/atlas';
+import { MODEL_OF, modelVariantsAt } from './icons/models';
+import { loadVehicleModels, type VehicleModels } from './layers/model-assets';
+import type { VehicleVariant } from './icons/variants';
 import { ALL_VARIANTS } from './icons/variants';
 import type { Device, Texture } from '@luma.gl/core';
 
@@ -43,6 +47,8 @@ let colors: ReadonlyMap<number, RGBA> = new Map();
 let names: ReadonlyMap<number, string> = new Map();
 let liveIds: ReadonlySet<number> = new Set();
 let atlas: { texture: Texture; mapping: IconMapping } | null = null;
+let models: VehicleModels | null = null;
+let modelVariants: ReadonlySet<VehicleVariant> = new Set();
 let datasetsError: string | null = null;
 let lastStaticSig = '';
 
@@ -150,9 +156,17 @@ try {
 installDeckTransformShim(map);
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
+// A sun in the south-east, matching the basemap's building light (map/buildings.ts), plus
+// ambient light so shaded sides are dim, not black. Lights the 3D vehicle models.
+const sun = new LightingEffect({
+  ambient: new AmbientLight({ color: [255, 255, 255], intensity: 2.2 }),
+  sun: new DirectionalLight({ color: [255, 250, 240], intensity: 2.0, direction: [-0.54, 0.46, -0.71] }),
+});
+
 const overlay = new MapboxOverlay({
   interleaved: true,
   layers: [],
+  effects: [sun],
   getTooltip: (info) => tooltip(info, state, colors, liveIds),
   onDeviceInitialized: (device: Device) => {
     atlas = createAtlasTexture(device);
@@ -200,7 +214,15 @@ function currentDensityLevel(): number {
   return zoomToLevel(z, map.getCenter().lat, countLevels());
 }
 
+/** Variants drawn as 3D models at the map's zoom and latitude, whose model has loaded. */
+function currentModelVariants(): ReadonlySet<VehicleVariant> {
+  if (!models) return new Set();
+  const all = modelVariantsAt(map.getZoom(), map.getCenter().lat);
+  return new Set([...all].filter((v) => models![MODEL_OF[v]] !== undefined));
+}
+
 function render(): void {
+  modelVariants = currentModelVariants();
   if (!map) return void panel.update(state, { densityMax: null, datasetsError });
   if (geo) {
     const parts = tileParts(currentParts());
@@ -219,6 +241,8 @@ function render(): void {
         names,
         liveIds,
         atlas,
+        models,
+        modelVariants,
         densityScale,
         scaleVersion,
         onTileLoaded: (data: TileData) => {
@@ -354,6 +378,12 @@ map.on('click', (e) => {
   if (!e.originalEvent.altKey) return;
   void runKnn([e.lngLat.lng, e.lngLat.lat]);
 });
+// Flat pictures swap for 3D models as the zoom crosses a vehicle's threshold, mid-gesture too.
+map.on('zoom', () => {
+  if (!models) return;
+  const next = currentModelVariants();
+  if (next.size !== modelVariants.size || [...next].some((v) => !modelVariants.has(v))) scheduleRender();
+});
 map.on('moveend', () => {
   scheduleViewportQueries();
   scheduleRender(); // legend scale follows the zoom
@@ -379,6 +409,11 @@ setInterval(() => {
   void pollInfo();
   void pollDatasets();
 }, INFO_POLL_MS);
+
+void loadVehicleModels().then((m) => {
+  models = m;
+  scheduleRender();
+});
 
 // deck.gl geo-layers (TileLayer, S2Layer) is the largest dependency; load it after the map.
 import('@deck.gl/geo-layers')

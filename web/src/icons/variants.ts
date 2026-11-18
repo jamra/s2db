@@ -229,6 +229,22 @@ export function aircraftVariant(kind: string, callsign: string, speed = 0, attr2
   return 'air_narrow';
 }
 
+/** Highest altitude drawn, metres (airliners cruise at ~12 km; anything above is bad data). */
+export const MAX_ALTITUDE_M = 20_000;
+
+/**
+ * Height above the ground to draw an aircraft at, metres. The aircraft feed writes the
+ * barometric (else geometric) altitude to `attr1` (0 when it has none) and, in the category
+ * schema, the on-ground flag to `attr2`. Missing, zero, negative (barometric altitude reads
+ * below zero on final at JFK), non-finite or on-ground → 0, drawn on the ground; other datasets
+ * have no altitude.
+ */
+export function altitudeM(dataset: string, kind: string, attr1: number, attr2: number): number {
+  if (dataset !== 'aircraft' && dataset !== 'opensky') return 0;
+  if (kind === 'on_ground' || (kind !== 'airborne' && attr2 === 1)) return 0;
+  return Number.isFinite(attr1) && attr1 > 0 ? Math.min(attr1, MAX_ALTITUDE_M) : 0;
+}
+
 /** citibike: kind = station_has_bikes/empty/full/offline or ebike; attr1 bikes, attr2 docks. */
 export function citibikeVariant(kind: string, bikes: number, docks: number): MarkerVariant {
   if (kind === 'ebike') return 'ebike';
