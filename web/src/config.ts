@@ -10,7 +10,10 @@ export const FALLBACK_STYLE: StyleSpecification = {
   layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#f2f1ed' } }],
 };
 
-export const INITIAL_VIEW = { center: [-73.94, 40.72] as [number, number], zoom: 10.3 };
+export const INITIAL_VIEW = { center: [-73.94, 40.72] as [number, number], zoom: 10.3, pitch: 0, bearing: 0 };
+
+/** Right-drag (or Ctrl-drag, or two-finger drag) tilts the map up to this many degrees. */
+export const MAX_PITCH = 70;
 
 /** Debounce for viewport queries (plan, zone counts) after the map stops moving. */
 export const VIEWPORT_DEBOUNCE_MS = 250;

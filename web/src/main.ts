@@ -6,7 +6,9 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './style.css';
 import { ApiError, S2dbClient } from './api/client';
-import { FALLBACK_STYLE, INFO_POLL_MS, INITIAL_VIEW, STYLE_URL, VIEWPORT_DEBOUNCE_MS } from './config';
+import { FALLBACK_STYLE, INFO_POLL_MS, INITIAL_VIEW, MAX_PITCH, STYLE_URL, VIEWPORT_DEBOUNCE_MS } from './config';
+import { BUILDING_LIGHT, buildingExtrusionLayer } from './map/buildings';
+import { viewportOf } from './map/camera';
 import { installDeckTransformShim } from './map/maplibre-compat';
 import { DensityScale, buildLayers, tooltip, type GeoModule } from './layers';
 import {
@@ -22,7 +24,7 @@ import {
 } from './datasets';
 import type { RGBA } from './layers/palette';
 import { initialState, mergeNearest, zoneCountsFrom } from './state';
-import { mapZoomToTileZ, viewportRect, zoomToLevel } from './tiles/geometry';
+import { footprintRect, mapZoomToTileZ, zoomToLevel } from './tiles/geometry';
 import { TileLoader, type TileData, type TilePart } from './tiles/loader';
 import { RefreshClock } from './tiles/refresh';
 import { Panel } from './ui/panel';
@@ -138,6 +140,9 @@ try {
     style: await resolveStyle(),
     center: INITIAL_VIEW.center,
     zoom: INITIAL_VIEW.zoom,
+    pitch: INITIAL_VIEW.pitch,
+    bearing: INITIAL_VIEW.bearing,
+    maxPitch: MAX_PITCH,
     attributionControl: { compact: true },
   });
 } catch (err) {
@@ -146,7 +151,7 @@ try {
   throw err;
 }
 installDeckTransformShim(map);
-map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
 
 const overlay = new MapboxOverlay({
   interleaved: true,
@@ -300,8 +305,8 @@ async function runViewportQueries(): Promise<void> {
   viewportAbort?.abort();
   const ac = new AbortController();
   viewportAbort = ac;
-  const b = map.getBounds();
-  const rect = viewportRect(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
+  // The ground the (possibly tilted) camera sees, not the bounds out to the horizon.
+  const rect = footprintRect(viewportOf(map));
   const parts = currentParts();
   const jobs: Promise<void>[] = [
     // Nothing shown: plan an empty dataset list, so the covering still displays.
@@ -355,7 +360,13 @@ map.on('moveend', () => {
 });
 map.on('style.load', () => {
   // Slot data layers under the basemap's labels.
-  beforeId = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+  const style = map.getStyle();
+  beforeId = style.layers.find((l) => l.type === 'symbol')?.id;
+  const buildings = buildingExtrusionLayer(style);
+  if (buildings) {
+    map.addLayer(buildings, beforeId);
+    map.setLight(BUILDING_LIGHT);
+  }
   scheduleRender();
 });
 

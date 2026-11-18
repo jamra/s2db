@@ -8,6 +8,8 @@ import type { Feature, Geometry, Polygon } from 'geojson';
 import type { DatasetInfo, KnnBatch, ObjectAttributes, PointsBatch, Rect, ZoneProperties } from '../api/types';
 import { datasetTitle, relativeTime } from '../datasets';
 import type { AppState } from '../state';
+import { WebMercatorViewport } from '@deck.gl/core';
+import { coveringTiles } from '../tiles/covering';
 import { keepContentRefinement } from '../tiles/refinement';
 import type { DensityTile, PointsTile, TileData } from '../tiles/loader';
 import { VARIANT_LABELS } from '../icons/variants';
@@ -17,6 +19,37 @@ import { cachedPictureData, pickedRow, pictureData, pictureLayers } from './vehi
 import { BLUE_RAMP, CATEGORICAL, KNN_COLOR, ORANGE_RAMP, POINT_COLOR, cssColor, logScale, rampColor, type RGBA } from './palette';
 
 export type GeoModule = typeof GeoLayers;
+
+type TilesetClass = NonNullable<ConstructorParameters<GeoModule['TileLayer']>[0]>['TilesetClass'];
+const tilesets = new WeakMap<GeoModule, TilesetClass>();
+
+/**
+ * deck.gl's Tileset2D, choosing tiles from the tilted frustum instead: coarser tiles for
+ * ground farther from the camera and nothing beyond the far range (`coveringTiles`).
+ * deck itself loads every tile out to the horizon at full detail up to 60° of pitch.
+ */
+function tiltAwareTileset(geo: GeoModule): TilesetClass {
+  let cls = tilesets.get(geo);
+  if (!cls) {
+    cls = class TiltAwareTileset extends geo._Tileset2D {
+      override getTileIndices(opts: Parameters<InstanceType<typeof geo._Tileset2D>['getTileIndices']>[0]) {
+        const { viewport, maxZoom, minZoom } = opts;
+        if (!(viewport instanceof WebMercatorViewport)) return super.getTileIndices(opts);
+        const { tileSize, extent } = this.opts;
+        const wanted = Math.round(viewport.zoom + Math.log2(512 / (tileSize ?? 256)));
+        const maxZ = Math.max(minZoom ?? 0, Math.min(maxZoom ?? Infinity, wanted));
+        const [west, south, east, north] = (extent as number[] | undefined) ?? [];
+        return coveringTiles(viewport, {
+          maxZ,
+          minZ: minZoom ?? 0,
+          extent: extent ? { west: west!, south: south!, east: east!, north: north! } : null,
+        });
+      }
+    };
+    tilesets.set(geo, cls);
+  }
+  return cls;
+}
 
 /** Running max count per S2 level, so every tile at a level shares one colour scale. */
 export class DensityScale {
@@ -157,6 +190,7 @@ function pointsSubLayers(ctx: LayerContext, id: string, data: PointsTile): Layer
       lineWidthMinPixels: 1,
       getRadius: 3.5,
       radiusUnits: 'pixels',
+      billboard: true, // stay round when the map is tilted
       pickable: true,
     }),
     ...pictureSubLayers,
@@ -170,6 +204,7 @@ function tileLayer(ctx: LayerContext): Layer | null {
   return new geo.TileLayer<TileData>({
     id: 'live-tiles',
     ...under(ctx),
+    TilesetClass: tiltAwareTileset(geo),
     getTileData: ctx.getTileData,
     extent: ctx.extent ? [ctx.extent.west, ctx.extent.south, ctx.extent.east, ctx.extent.north] : undefined,
     minZoom: 0,
@@ -263,6 +298,7 @@ function knnLayers(ctx: LayerContext): Layer[] {
       lineWidthMinPixels: 2,
       getRadius: 6,
       radiusUnits: 'pixels',
+      billboard: true,
       pickable: true,
       updateTriggers: { getFillColor: [ctx.colors] },
     }),
@@ -276,6 +312,7 @@ function knnLayers(ctx: LayerContext): Layer[] {
       lineWidthMinPixels: 2,
       getRadius: 7,
       radiusUnits: 'pixels',
+      billboard: true,
     }),
   ];
 }
