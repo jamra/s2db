@@ -167,7 +167,9 @@ function densitySubLayer(ctx: LayerContext, id: string, tile: TileIndex, level: 
     data: cells,
     ...(data.clipped && { extensions: [clip], clipBounds: [r.west, r.south, r.east, r.north] }),
     getS2Token: (d) => d.token,
-    getFillColor: (d) => rampColor(BLUE_RAMP, logScale(d.count, max), 190),
+    // Coarse S2 cells cover large areas at regional zoom. Keep the map and labels visible
+    // through them so the overview reads as a soft density wash instead of a block mosaic.
+    getFillColor: (d) => rampColor(BLUE_RAMP, logScale(d.count, max), 112),
     stroked: false,
     filled: true,
     pickable: true,
